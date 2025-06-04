@@ -1,17 +1,14 @@
 from abc import ABC, abstractmethod
 from typing import List, Dict, Optional, Literal
-import os
 
-from openai import AsyncOpenAI, AsyncAzureOpenAI, APIError
+from openai import AsyncAzureOpenAI, APIError
 import yaml
 from tenacity import retry, stop_after_attempt, retry_if_result, wait_random
 from loguru import logger
 
 from utils.misc import get_work_dir
+from config.settings import settings
 
-
-with open(get_work_dir().joinpath('config', 'llm.yml')) as f:
-    _LLM_CFG = yaml.safe_load(f)
     
 LLMType = Literal['GPT','DeepSeek']
 
@@ -46,11 +43,11 @@ def load_by_type(type: LLMType) -> BaseLLMAgent:
 class GPTAgent(BaseLLMAgent):
     def __init__(self) -> None:
         self.client = AsyncAzureOpenAI(
-            azure_endpoint=_LLM_CFG['GPT']['4o']['endpoint'],
-            api_key=_LLM_CFG['GPT']['4o']['api_key'],
-            api_version=_LLM_CFG['GPT']['4o']['api_version'],
+            azure_endpoint=settings.llm.gpt['4o']['endpoint'],
+            api_key=settings.llm.gpt['4o']['api_key'],
+            api_version=settings.llm.gpt['4o']['api_version'],
         )
-        self.model = _LLM_CFG['GPT']['4o']['model']
+        self.model = settings.llm.gpt['4o']['model']
     
     @retry(
         stop=stop_after_attempt(3),

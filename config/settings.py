@@ -20,20 +20,29 @@ class DatabaseSettings(BaseModel):
     echo: bool
     pool_size: int
 
+class LLMSettings(BaseModel):
+    gpt: Dict[str, Any]
+    embedding_function: Dict[str, Any]
+
 class Settings(BaseModel):
     jwt: JWTSettings
     database: DatabaseSettings
+    llm: LLMSettings
 
 def load_config() -> Settings:
     db_config_path = Path(__file__).parent / "db.yml"
     jwt_config_path = Path(__file__).parent / "jwt.yml"
+    llm_config_path = Path(__file__).parent / "llm.yml"
     with open(db_config_path, 'r') as f:
         db_config_data = yaml.safe_load(f)
     with open(jwt_config_path, 'r') as f:
         jwt_config_data = yaml.safe_load(f)
+    with open(llm_config_path, 'r') as f:
+        llm_config_data = yaml.safe_load(f)
     return Settings(
         jwt=JWTSettings(**jwt_config_data['jwt']),
-        database=DatabaseSettings(**db_config_data['database'])
+        database=DatabaseSettings(**db_config_data['database']),
+        llm=LLMSettings(**llm_config_data['llm'])
     )
 
 # 创建全局配置实例
