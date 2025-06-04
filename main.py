@@ -1,13 +1,20 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
-from user.controllers.user_controller import router as user_router
+from contextlib import asynccontextmanager
+from user.router import router as user_router
 from user.models.database import create_db_and_tables
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    create_db_and_tables()
+    yield
 
 app = FastAPI(
     title="MCP Chatbot API",
     description="MCP Chatbot API服务",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan
 )
 
 # 配置CORS
@@ -29,10 +36,6 @@ async def root():
 @app.get("/health")
 async def health_check():
     return {"status": "healthy"}
-
-@app.on_event("startup")
-async def on_startup():
-    create_db_and_tables()
 
 if __name__ == "__main__":
     uvicorn.run(

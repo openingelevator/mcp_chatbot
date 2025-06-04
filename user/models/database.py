@@ -1,15 +1,8 @@
 from sqlmodel import SQLModel, create_engine, Session
-from pathlib import Path
+from config.settings import settings
 
-# 创建数据库目录
-DB_DIR = Path("data")
-DB_DIR.mkdir(exist_ok=True)
-
-# 数据库URL
-DATABASE_URL = f"sqlite:///{DB_DIR}/app.db"
-
-# 创建引擎
-engine = create_engine(DATABASE_URL, echo=True)
+DATABASE_URL = settings.database.url
+engine = create_engine(DATABASE_URL, echo=settings.database.echo)
 
 def create_db_and_tables():
     SQLModel.metadata.create_all(engine)
@@ -17,3 +10,6 @@ def create_db_and_tables():
 def get_session():
     with Session(engine) as session:
         yield session 
+
+def get_session_context():
+    return Session(engine)

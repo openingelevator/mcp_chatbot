@@ -37,6 +37,11 @@ class BaseLLMAgent(ABC):
     ) -> Optional[str]:
         pass
 
+def load_by_type(type: LLMType) -> BaseLLMAgent:
+    if type == 'GPT':
+        return GPTAgent()
+    else:
+        raise ValueError(f'Unsupported LLM type: {type}')
 
 class GPTAgent(BaseLLMAgent):
     def __init__(self) -> None:
@@ -75,10 +80,10 @@ class GPTAgent(BaseLLMAgent):
 #     messages = [
 #         {
 #             'role': 'user',
-#             'content': 'attention原理是什么？'
+#             'content': 'what is the capital of France?'
 #         }
 #     ]
-#     response = await agent.get_chat_response(messages, 'What is the capital of France?')
+#     response = await agent.get_chat_response(messages, 'What is the capital of France?') 
 #     print(response)
 
 # if __name__ == '__main__':

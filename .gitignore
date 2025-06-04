@@ -1,0 +1,10 @@
+**/__pycache__/
+*.pyc
+/.conda/*
+test.py
+dump.rdb
+.env
+.env.dev
+.DS_Store
+config/*.yml
+*.db
