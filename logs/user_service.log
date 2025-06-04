@@ -1,6 +1,0 @@
-2025-06-04 03:51:17,644 - user_service - INFO - 创建新用户: 123697@qq.com
-2025-06-04 03:51:17,973 - user_service - INFO - 用户创建成功: 123697@qq.com
-2025-06-04 03:51:42,766 - user_service - INFO - 创建新用户: zdf@123.com
-2025-06-04 03:51:43,061 - user_service - INFO - 用户创建成功: zdf@123.com
-2025-06-04 06:17:24,811 - user_service - INFO - 更新用户信息: user_id=2
-2025-06-04 06:17:24,837 - user_service - INFO - 用户信息更新成功: user_id=2
