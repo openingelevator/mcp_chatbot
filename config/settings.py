@@ -15,10 +15,19 @@ class JWTSettings(BaseModel):
     def token_expire_delta(self) -> timedelta:
         return timedelta(minutes=self.access_token_expire_minutes)
 
-class DatabaseSettings(BaseModel):
+class SqliteSettings(BaseModel):
     url: str
     echo: bool
     pool_size: int
+
+class RedisSettings(BaseModel):
+    url: str
+    expire_time: int
+    db: int
+
+class MongoDBSettings(BaseModel):
+    url: str
+    database: str
 
 class LLMSettings(BaseModel):
     gpt: Dict[str, Any]
@@ -26,8 +35,10 @@ class LLMSettings(BaseModel):
 
 class Settings(BaseModel):
     jwt: JWTSettings
-    database: DatabaseSettings
+    sqlite: SqliteSettings
+    mongodb: MongoDBSettings
     llm: LLMSettings
+    redis: RedisSettings
 
 def load_config() -> Settings:
     db_config_path = Path(__file__).parent / "db.yml"
@@ -41,8 +52,10 @@ def load_config() -> Settings:
         llm_config_data = yaml.safe_load(f)
     return Settings(
         jwt=JWTSettings(**jwt_config_data['jwt']),
-        database=DatabaseSettings(**db_config_data['database']),
-        llm=LLMSettings(**llm_config_data['llm'])
+        sqlite=SqliteSettings(**db_config_data['sqlite']),
+        mongodb=MongoDBSettings(**db_config_data['mongodb']),
+        llm=LLMSettings(**llm_config_data['llm']),
+        redis=RedisSettings(**db_config_data['redis'])
     )
 
 # 创建全局配置实例

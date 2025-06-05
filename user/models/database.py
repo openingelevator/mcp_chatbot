@@ -1,8 +1,8 @@
 from sqlmodel import SQLModel, create_engine, Session
 from config.settings import settings
 
-DATABASE_URL = settings.database.url
-engine = create_engine(DATABASE_URL, echo=settings.database.echo)
+DATABASE_URL = settings.sqlite.url
+engine = create_engine(DATABASE_URL, echo=settings.sqlite.echo)
 
 def create_db_and_tables():
     SQLModel.metadata.create_all(engine)
