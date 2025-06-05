@@ -54,7 +54,7 @@ def load_config() -> Settings:
         jwt=JWTSettings(**jwt_config_data['jwt']),
         sqlite=SqliteSettings(**db_config_data['sqlite']),
         mongodb=MongoDBSettings(**db_config_data['mongodb']),
-        llm=LLMSettings(**llm_config_data['llm']),
+        llm=LLMSettings(**llm_config_data),
         redis=RedisSettings(**db_config_data['redis'])
     )
 

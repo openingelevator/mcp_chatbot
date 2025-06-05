@@ -7,5 +7,9 @@ dump.rdb
 .env.dev
 .DS_Store
 config/*.yml
+config/*.conf
 *.db
 *.log
+logs/
+mongodb/
+redis/

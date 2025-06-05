@@ -10,7 +10,7 @@ from utils.misc import get_work_dir
 from config.settings import settings
 
     
-LLMType = Literal['GPT','DeepSeek']
+LLMType = Literal['GPT', 'DeepSeek', 'LangChain']
 
 
 class BaseLLMAgent(ABC):
@@ -37,6 +37,9 @@ class BaseLLMAgent(ABC):
 def load_by_type(type: LLMType) -> BaseLLMAgent:
     if type == 'GPT':
         return GPTAgent()
+    elif type == 'LangChain':
+        from .langchain_agent import LangChainAgent
+        return LangChainAgent()
     else:
         raise ValueError(f'Unsupported LLM type: {type}')
 
