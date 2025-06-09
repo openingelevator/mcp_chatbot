@@ -5,6 +5,7 @@ from loguru import logger
 from ..agents.langchain_agent import LangChainAgent
 from ..models.chat_message_api import ChatRequest, ChatResponse
 from ..services.message_service import MessageService
+from utils.api_response import ApiResponse
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 agent = LangChainAgent()
@@ -64,7 +65,7 @@ async def chat_stream(request: ChatRequest):
         logger.exception(e)
         raise HTTPException(status_code=500, detail=str(e))
 
-@router.post("", response_model=ChatResponse)
+@router.post("", response_model=ApiResponse[ChatResponse])
 async def chat(request: ChatRequest):
     """非流式聊天接口"""
     try:
@@ -91,7 +92,7 @@ async def chat(request: ChatRequest):
             assistant_content=response
         )
         
-        return ChatResponse(response=response)
+        return ApiResponse(data=ChatResponse(response=response))
     except Exception as e:
         logger.exception(e)
         raise HTTPException(status_code=500, detail=str(e))
