@@ -92,7 +92,7 @@ async def chat(request: ChatRequest):
             assistant_content=response
         )
         
-        return ApiResponse(data=ChatResponse(response=response))
+        return ApiResponse.success(data=ChatResponse(response=response), msg="聊天成功")
     except Exception as e:
         logger.exception(e)
         raise HTTPException(status_code=500, detail=str(e))

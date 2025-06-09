@@ -36,7 +36,7 @@ async def delete_session(session_id: str, user_id: str):
     """删除聊天会话"""
     try:
         success = await session_service.delete_session(session_id, user_id)
-        return ApiResponse(data=DeleteSessionResponse(success=success), msg="删除会话成功")
+        return ApiResponse.success(data=DeleteSessionResponse(success=success), msg="删除会话成功")
     except Exception as e:
         logger.exception(e)
         raise HTTPException(status_code=500, detail=str(e))
@@ -50,7 +50,7 @@ async def update_session(session_id: str, request: UpdateSessionRequest):
             user_id=request.user_id,
             title=request.title
         )
-        return ApiResponse(data=CreateSessionResponse(session_id=session_id), msg="修改会话标题成功")
+        return ApiResponse.success(data=CreateSessionResponse(session_id=session_id), msg="修改会话标题成功")
     except Exception as e:
         logger.exception(e)
         raise HTTPException(status_code=500, detail=str(e))
@@ -60,7 +60,7 @@ async def get_sessions(user_id: str, skip: int = 0, limit: int = 20):
     """获取用户的会话列表"""
     try:
         result = await session_service.get_sessions(user_id, skip, limit)
-        return ApiResponse(data=GetSessionsResponse(**result), msg="获取会话列表成功")
+        return ApiResponse.success(data=GetSessionsResponse(**result), msg="获取会话列表成功")
     except Exception as e:
         logger.exception(e)
         raise HTTPException(status_code=500, detail=str(e))
@@ -70,7 +70,7 @@ async def get_session_detail(session_id: str):
     """获取指定会话的详细信息"""
     try:
         result = await session_service.get_session(session_id)
-        return ApiResponse(data=SessionInfo(**result), msg="获取会话详情成功")
+        return ApiResponse.success(data=SessionInfo(**result), msg="获取会话详情成功")
     except Exception as e:
         logger.exception(e)
         raise HTTPException(status_code=500, detail=str(e))
@@ -80,7 +80,7 @@ async def get_session_messages(session_id: str, skip: int = 0, limit: int = 20):
     """获取会话的消息列表"""
     try:
         result = await message_service.get_messages(session_id, skip, limit)
-        return ApiResponse(data=GetMessagesResponse(**result), msg="获取会话消息列表成功")
+        return ApiResponse.success(data=GetMessagesResponse(**result), msg="获取会话消息列表成功")
     except Exception as e:
         logger.exception(e)
         raise HTTPException(status_code=500, detail=str(e)) 
