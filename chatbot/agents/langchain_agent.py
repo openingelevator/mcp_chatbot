@@ -42,7 +42,10 @@ class LangChainAgent(BaseLLMAgent):
         """非流式接口"""
         try:
             converted_messages = self._convert_messages(messages, prompt)
-            response = await self.llm.agenerate([converted_messages])
+            chat_llm = self.llm
+            chat_llm.streaming = False
+            
+            response = await chat_llm.agenerate([converted_messages])
             return response.generations[0][0].text
         except Exception as exc:
             logger.exception(exc)

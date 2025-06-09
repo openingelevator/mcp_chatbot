@@ -1,41 +1,59 @@
-from typing import List, Dict, Optional
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
 from loguru import logger
 
 from ..agents.langchain_agent import LangChainAgent
+from ..models.chat_message_api import ChatRequest, ChatResponse
+from ..services.message_service import MessageService
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 agent = LangChainAgent()
+message_service = MessageService()
 system_prompt = 'You are a helpful assistant.'
-
-class Message(BaseModel):
-    role: str
-    content: str
-
-class ChatRequest(BaseModel):
-    messages: List[Message]
 
 @router.post("/stream")
 async def chat_stream(request: ChatRequest):
     """流式聊天接口"""
     try:
+        # 获取历史消息
+        history_messages = await message_service.get_history_messages(request.session_id)
+        
+        messages = history_messages + [
+            {
+                "role": "user",
+                "content": request.message_content
+            }
+        ]
+        logger.info(f"历史消息数: {len(history_messages)}")
+        # 用于收集完整的AI生成内容
+        full_response = []
+        
         async def generate():
             try:
                 async for chunk in agent.get_streaming_chat_response(
-                    messages=[msg.model_dump() for msg in request.messages],
+                    messages=messages,
                     prompt=system_prompt
                 ):
                     if chunk:
+                        full_response.append(chunk)
                         yield f"data: {chunk}\n\n"
+                
+                # 在流式输出完成后保存消息
+                complete_response = "".join(full_response)
+                logger.info(f"complete_response: {complete_response}")
+                await message_service.save_messages(
+                    session_id=request.session_id,
+                    user_id=request.user_id,
+                    user_content=request.message_content,
+                    assistant_content=complete_response
+                )
             except Exception as e:
                 logger.exception(e)
                 yield f"data: Error: {str(e)}\n\n"
         
         return StreamingResponse(
             generate(),
-            media_type="text/plain",
+            media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",
                 "Connection": "keep-alive",
@@ -46,15 +64,34 @@ async def chat_stream(request: ChatRequest):
         logger.exception(e)
         raise HTTPException(status_code=500, detail=str(e))
 
-@router.post("")
+@router.post("", response_model=ChatResponse)
 async def chat(request: ChatRequest):
     """非流式聊天接口"""
     try:
+        # 获取历史消息
+        history_messages = await message_service.get_history_messages(request.session_id)
+        
+        messages = history_messages + [
+            {
+                "role": "user",
+                "content": request.message_content
+            }
+        ]
+        logger.info(f"历史消息数: {len(history_messages)}")
         response = await agent.get_chat_response(
-            messages=[msg.model_dump() for msg in request.messages],
+            messages=messages,
             prompt=system_prompt
         )
-        return {"response": response}
+        
+        # 保存消息
+        await message_service.save_messages(
+            session_id=request.session_id,
+            user_id=request.user_id,
+            user_content=request.message_content,
+            assistant_content=response
+        )
+        
+        return ChatResponse(response=response)
     except Exception as e:
         logger.exception(e)
         raise HTTPException(status_code=500, detail=str(e))
