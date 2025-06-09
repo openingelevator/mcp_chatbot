@@ -2,14 +2,18 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
 from contextlib import asynccontextmanager
-from user.router import router as user_router
-from chatbot.routers.chat_router import router as chat_router
-from user.models.database import create_db_and_tables
+from user.routers import router as user_router
+from chatbot.routers import router as chat_router
+from utils.database import create_db_and_tables, prepare_mongodb, shutdown_databases
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    create_db_and_tables()
+    await create_db_and_tables()
+    await prepare_mongodb()
+    
     yield
+    
+    # await shutdown_databases()
 
 app = FastAPI(
     title="MCP Chatbot API",

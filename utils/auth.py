@@ -4,7 +4,7 @@ from jose import JWTError, jwt
 from fastapi import HTTPException, status, Depends
 from fastapi.security import OAuth2PasswordBearer
 from sqlmodel import Session
-from user.models.database import get_session
+from utils.database import get_session
 from user.models.user import User
 from config.settings import settings
 from typing import Set

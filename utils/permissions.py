@@ -2,7 +2,7 @@ from fastapi import Depends, HTTPException, status
 from sqlmodel import Session
 from .auth import get_current_user
 from user.models.user import User
-from user.models.database import get_session
+from utils.database import get_session
 
 class PermissionChecker:
     def __init__(self, session: Session = Depends(get_session)):
