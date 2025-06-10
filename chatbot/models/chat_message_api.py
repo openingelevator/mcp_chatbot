@@ -2,34 +2,36 @@ from typing import Optional, List
 from pydantic import BaseModel, Field
 from datetime import datetime
 
-class ChatRequest(BaseModel):
-    """聊天请求模型"""
-    session_id: str
+# 基础请求模型
+class BaseRequest(BaseModel):
+    """基础请求模型"""
     user_id: str
+    session_id: str
+
+class ChatRequest(BaseRequest):
+    """聊天请求模型"""
     message_content: str
 
+# 请求模型
+class CreateSessionRequest(BaseRequest):
+    """创建会话请求模型"""
+    title: Optional[str] = None
+    
+
+class UpdateSessionRequest(BaseRequest):
+    """修改会话请求模型"""
+    title: str
+
+
+class DeleteSessionRequest(BaseRequest):
+    """删除会话请求模型"""
+    pass
+
+# 响应模型
 class ChatResponse(BaseModel):
     """聊天响应模型"""
     response: str
-
-class CreateSessionRequest(BaseModel):
-    """创建会话请求模型"""
-    user_id: str
-    title: Optional[str] = None
-
-class CreateSessionResponse(BaseModel):
-    """创建会话响应模型"""
-    session_id: str
-
-class UpdateSessionRequest(BaseModel):
-    """修改会话请求模型"""
-    user_id: str
-    title: str
-
-class DeleteSessionResponse(BaseModel):
-    """删除会话响应模型"""
-    success: bool
-
+    
 class SessionInfo(BaseModel):
     """会话信息模型"""
     session_id: str
@@ -43,6 +45,14 @@ class GetSessionsResponse(BaseModel):
     total: int
     sessions: List[SessionInfo]
 
+class CreateSessionResponse(BaseModel):
+    """创建会话响应模型"""
+    session_id: str
+
+class DeleteSessionResponse(BaseModel):
+    """删除会话响应模型"""
+    success: bool
+
 class MessageInfo(BaseModel):
     """消息信息模型"""
     role: str
@@ -53,4 +63,4 @@ class GetMessagesResponse(BaseModel):
     """获取消息列表响应模型"""
     total: int
     messages: List[MessageInfo]
-
+    

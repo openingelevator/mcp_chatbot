@@ -30,11 +30,7 @@ class SessionService:
         """删除聊天会话及其消息"""
         try:
             # 检查会话是否存在且属于该用户
-            session = await self.db.chat_history_sessions.find_one({"_id": session_id})
-            if not session:
-                raise HTTPException(status_code=404, detail="会话不存在")
-            if session["user_id"] != user_id:
-                raise HTTPException(status_code=403, detail="无权限删除该会话")
+            await self.check_session_access(session_id, user_id)
             
             # 删除会话及其相关消息
             await self.db.chat_history_sessions.delete_one({"_id": session_id})
@@ -48,11 +44,7 @@ class SessionService:
         """更新会话标题"""
         try:
             # 检查会话是否存在且属于该用户
-            session = await self.db.chat_history_sessions.find_one({"_id": ObjectId(session_id)})
-            if not session:
-                raise HTTPException(status_code=404, detail="会话不存在")
-            if session["user_id"] != user_id:
-                raise HTTPException(status_code=403, detail="无权限修改该会话")
+            await self.check_session_access(session_id, user_id)
             
             # 更新会话标题
             await self.db.chat_history_sessions.update_one(
@@ -120,7 +112,7 @@ class SessionService:
             
             last_message = await self.db.chat_history_messages.find_one(
                 {"session_id": session_id},
-                sort=[("created_at", -1)]
+                sort=[("sequence", -1)]
             )
             
             return {
