@@ -41,7 +41,7 @@ async def chat_stream(request: ChatRequest):
                 
                 # 在流式输出完成后保存消息
                 complete_response = "".join(full_response)
-                logger.info(f"complete_response: {complete_response}")
+                # logger.info(f"complete_response: {complete_response}")
                 await message_service.save_messages(
                     session_id=request.session_id,
                     user_id=request.user_id,

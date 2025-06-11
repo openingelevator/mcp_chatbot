@@ -13,10 +13,10 @@ class ChatRequest(BaseRequest):
     message_content: str
 
 # 请求模型
-class CreateSessionRequest(BaseRequest):
+class CreateSessionRequest(BaseModel):
     """创建会话请求模型"""
+    user_id: str
     title: Optional[str] = None
-    
 
 class UpdateSessionRequest(BaseRequest):
     """修改会话请求模型"""

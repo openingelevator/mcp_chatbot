@@ -33,7 +33,7 @@ class SessionService:
             await self.check_session_access(session_id, user_id)
             
             # 删除会话及其相关消息
-            await self.db.chat_history_sessions.delete_one({"_id": session_id})
+            await self.db.chat_history_sessions.delete_one({"_id": ObjectId(session_id)})
             await self.db.chat_history_messages.delete_many({"session_id": session_id})
             return True
         except Exception as e:
