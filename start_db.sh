@@ -1,7 +1,12 @@
 #!/bin/bash
 
-mongodb_config=config/mongod.conf
-redis_dir=/internfs/zhengdaifeng/agent_app/mcp_chatbot/redis
+if [[ $ENV_MODE = "dev" ]]; then
+    mongodb_config=config/mongod_dev.conf
+    redis_dir=/internfs/zhengdaifeng/agent_app/mcp_chatbot/redis/dev
+elif [[ $ENV_MODE = "prod" ]]; then
+    mongodb_config=config/mongod_prod.conf
+    redis_dir=/internfs/zhengdaifeng/agent_app/mcp_chatbot/redis/prod
+fi
 
 if [ ! -z $mongodb_config ]; then
     # Wait until previous MongoDB connection (if existed) ends.
@@ -22,6 +27,7 @@ fi
 if redis-cli ping | grep -q "PONG"; then
     redis-cli shutdown
 fi
-mkdir -p ${redis_dir}
+echo "Redis dir: ${redis_dir}"
+mkdir -p ${redis_dir} 
 redis-server --bind 127.0.0.1 --daemonize yes --dir ${redis_dir}
 echo "[DATABASE] Redis connection established"

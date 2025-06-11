@@ -16,7 +16,8 @@ class JWTSettings(BaseModel):
         return timedelta(minutes=self.access_token_expire_minutes)
 
 class SqliteSettings(BaseModel):
-    url: str
+    dev_url: str
+    prod_url: str
     echo: bool
     pool_size: int
 

@@ -8,11 +8,16 @@ from loguru import logger
 from pathlib import Path
 import urllib.parse
 import subprocess
-import yaml
 
 from utils.misc import get_work_dir
 
-DATABASE_URL = settings.sqlite.url
+# 获取环境变量
+env_mode = os.getenv('ENV_MODE', 'prod')
+if env_mode == 'dev':
+    DATABASE_URL = settings.sqlite.dev_url
+else:
+    DATABASE_URL = settings.sqlite.prod_url
+
 engine = create_engine(DATABASE_URL, echo=settings.sqlite.echo)
 
 async def create_db_and_tables():
