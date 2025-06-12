@@ -3,16 +3,16 @@ from fastapi import HTTPException
 from loguru import logger
 from bson import ObjectId
 
-from ..models.chat_message import ChatMessage
 from .session_service import SessionService
 from utils.database import mongo_cli
+from ..models.message_factory import MessageFactory
 
 class MessageService:
     def __init__(self):
         self.db = mongo_cli.get_database('mcp_chatbot')
         self.session_service = SessionService()
     
-    async def save_messages(self, session_id: str, user_id: str, user_content: str, assistant_content: str):
+    async def save_messages(self, session_id: str, user_id: str, content: str, role: str, tool_call_id: str = None, tool_call_name: str = None):
         """保存用户消息和助手回复"""
         try:
             # 检查会话访问权限
@@ -25,36 +25,29 @@ class MessageService:
             )
             next_sequence = (last_message["sequence"] + 1) if last_message else 0
             
-            current_time = datetime.now(timezone.utc)
-            
-            # 保存用户消息
-            user_message = ChatMessage(
+            # 使用消息工厂创建消息对象
+            message = MessageFactory.create_message(
                 session_id=session_id,
-                role="user",
-                content=user_content,
-                created_at=current_time,
-                sequence=next_sequence
+                role=role,
+                content=content,
+                sequence=next_sequence,
+                tool_call_id=tool_call_id,
+                tool_call_name=tool_call_name
             )
-            await self.db.chat_history_messages.insert_one(user_message.to_dict())
             
-            # 保存助手回复
-            assistant_message = ChatMessage(
-                session_id=session_id,
-                role="assistant",
-                content=assistant_content,
-                created_at=current_time,
-                sequence=next_sequence + 1
-            )
-            await self.db.chat_history_messages.insert_one(assistant_message.to_dict())
+            # 保存消息到数据库
+            await self.db.chat_history_messages.insert_one(message.to_dict())
             
-            # 更新会话的更新时间以及标题
-            await self.db.chat_history_sessions.update_one(
-                {"_id": ObjectId(session_id)},
-                {"$set": {
-                    "title": user_content[:50] if len(user_content) > 50 else user_content,
-                    "updated_at": current_time
-                }}
-            )
+            # 如果是用户消息，更新会话信息
+            if role == "user":
+                current_time = datetime.now(timezone.utc)
+                await self.db.chat_history_sessions.update_one(
+                    {"_id": ObjectId(session_id)},
+                    {"$set": {
+                        "title": content[:50] if len(content) > 50 else content,
+                        "updated_at": current_time
+                    }}
+                )
         except Exception as e:
             logger.exception(e)
             raise HTTPException(status_code=500, detail=str(e))

@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Optional
+from typing import Optional, Any
 from dataclasses import dataclass
 from bson import ObjectId
 from pydantic import BaseModel
@@ -39,10 +39,10 @@ class ChatSession:
 class ChatMessage(BaseModel):
     """聊天消息模型"""
     session_id: str
-    role: str  # user 或 assistant
     content: str
     created_at: datetime
     sequence: int  # 消息序号，用于保证对话顺序
+    
 
     @classmethod
     def from_dict(cls, data: dict) -> 'ChatMessage':
@@ -63,3 +63,19 @@ class ChatMessage(BaseModel):
             "created_at": self.created_at,
             "sequence": self.sequence
         }
+
+class UserMessage(ChatMessage):
+    """用户消息模型"""
+    role: str = "user"
+
+class AssistantMessage(ChatMessage):
+    """助手消息模型"""
+    role: str = "assistant"
+    tool_calls: Optional[list[Any]] = None
+
+class ToolMessage(ChatMessage):
+    """工具消息模型"""
+    role: str = "tool"
+    tool_call_id: str
+    tool_call_name: str
+    

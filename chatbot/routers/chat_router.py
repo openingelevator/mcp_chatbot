@@ -42,11 +42,19 @@ async def chat_stream(request: ChatRequest):
                 # 在流式输出完成后保存消息
                 complete_response = "".join(full_response)
                 # logger.info(f"complete_response: {complete_response}")
+                # 保存用户查询消息
                 await message_service.save_messages(
                     session_id=request.session_id,
                     user_id=request.user_id,
-                    user_content=request.message_content,
-                    assistant_content=complete_response
+                    content=request.message_content,
+                    role="user"
+                )
+                # 保存ai回复消息
+                await message_service.save_messages(
+                    session_id=request.session_id,
+                    user_id=request.user_id,
+                    content=complete_response,
+                    role="assistant"
                 )
             except Exception as e:
                 logger.exception(e)
@@ -88,8 +96,14 @@ async def chat(request: ChatRequest):
         await message_service.save_messages(
             session_id=request.session_id,
             user_id=request.user_id,
-            user_content=request.message_content,
-            assistant_content=response
+            content=request.message_content,
+            role="user"
+        )
+        await message_service.save_messages(
+            session_id=request.session_id,
+            user_id=request.user_id,
+            content=response,
+            role="assistant"
         )
         
         return ApiResponse.success(data=ChatResponse(response=response), msg="聊天成功")
