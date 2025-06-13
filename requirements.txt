@@ -21,3 +21,4 @@ python-jose[cryptography]>=3.3.0
 aiostream==0.5.2
 langchain==0.3.25
 langchain-openai==0.3.19
+langgraph==0.3.1

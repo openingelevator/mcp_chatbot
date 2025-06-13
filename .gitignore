@@ -13,3 +13,4 @@ config/*.conf
 logs/
 mongodb/
 redis/
+.venv/
