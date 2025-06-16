@@ -1,32 +1,17 @@
 from fastapi import APIRouter, HTTPException, BackgroundTasks
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
-from typing import Optional, List, Dict, Any
 from loguru import logger
-
 from ..agents.langchain_agent import LangChainAgent
-from ..agents.graph_agent import GraphAgent
-from ..models.chat_message_api import ChatRequest, ChatResponse
+from ..agents.graph_agent import GraphAgent, AgentState
+from ..models.chat_message_api import ChatRequest, ChatResponse, MCPChatResponse
 from ..services.message_service import MessageService
 from utils.api_response import ApiResponse
+from utils.message_converter import convert_messages_to_langchain, convert_langchain_to_response
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 agent = LangChainAgent()
 message_service = MessageService()
 system_prompt = 'You are a helpful assistant.'
-
-# 存储活跃的 agent 实例
-active_agents: Dict[str, GraphAgent] = {}
-
-class MCPChatRequest(BaseModel):
-    message: str
-    session_id: Optional[str] = None
-
-class MCPChatResponse(BaseModel):
-    response: str
-    session_id: str
-    iterations: int
-    messages: List[Dict[str, Any]]
 
 @router.post("/stream")
 async def chat_stream(request: ChatRequest):
@@ -58,19 +43,23 @@ async def chat_stream(request: ChatRequest):
                 # 在流式输出完成后保存消息
                 complete_response = "".join(full_response)
                 # logger.info(f"complete_response: {complete_response}")
-                # 保存用户查询消息
-                await message_service.save_messages(
+                
+                # 批量保存用户消息和AI回复
+                messages_to_save = [
+                    {
+                        "role": "user",
+                        "content": request.message_content
+                    },
+                    {
+                        "role": "assistant",
+                        "content": complete_response
+                    }
+                ]
+                
+                await message_service.save_messages_batch(
                     session_id=request.session_id,
                     user_id=request.user_id,
-                    content=request.message_content,
-                    role="user"
-                )
-                # 保存ai回复消息
-                await message_service.save_messages(
-                    session_id=request.session_id,
-                    user_id=request.user_id,
-                    content=complete_response,
-                    role="assistant"
+                    messages=messages_to_save
                 )
             except Exception as e:
                 logger.exception(e)
@@ -108,18 +97,22 @@ async def chat(request: ChatRequest):
             prompt=system_prompt
         )
         
-        # 保存消息
-        await message_service.save_messages(
+        # 批量保存用户消息和AI回复
+        messages_to_save = [
+            {
+                "role": "user",
+                "content": request.message_content
+            },
+            {
+                "role": "assistant",
+                "content": response
+            }
+        ]
+        
+        await message_service.save_messages_batch(
             session_id=request.session_id,
             user_id=request.user_id,
-            content=request.message_content,
-            role="user"
-        )
-        await message_service.save_messages(
-            session_id=request.session_id,
-            user_id=request.user_id,
-            content=response,
-            role="assistant"
+            messages=messages_to_save
         )
         
         return ApiResponse.success(data=ChatResponse(response=response), msg="聊天成功")
@@ -127,74 +120,61 @@ async def chat(request: ChatRequest):
         logger.exception(e)
         raise HTTPException(status_code=500, detail=str(e))
 
-@router.post("/mcp", response_model=MCPChatResponse)
-async def chat_with_mcp(request: MCPChatRequest, background_tasks: BackgroundTasks):
+@router.post("/mcp", response_model=ApiResponse[MCPChatResponse])
+async def chat_with_mcp(request: ChatRequest, background_tasks: BackgroundTasks):
     """使用 MCP 工具进行对话"""
     session_id = request.session_id
     
-    try:
-        # 如果是新会话，创建新的 agent
-        if session_id not in active_agents:            
-            logger.info(f"创建新的 agent 实例，会话ID: {session_id}")
-            agent = GraphAgent()
-            await agent.initialize()
-            active_agents[session_id] = agent
-            
-            # 注册清理任务
-            background_tasks.add_task(cleanup_agent, session_id)
-        
+    try:             
         # 获取 agent 实例
-        agent = active_agents[session_id]
+        agent = GraphAgent()
+        await agent.initialize()
         
         # 运行对话
         logger.info(f"开始处理会话 {session_id} 的请求")
-        result = await agent.run(request.message, session_id)
-        
-        return MCPChatResponse(
-            response=result["response"],
-            session_id=result["session_id"],
-            iterations=result["iterations"],
-            messages=[
-                {
-                    "role": msg.type,
-                    "content": msg.content,
-                    "name": getattr(msg, "name", None),
-                    "tool_calls": msg.additional_kwargs.get("function_call")
-                }
-                for msg in result["messages"]
-            ]
+        history_messages = await message_service.get_history_messages(session_id)
+        messages = history_messages + [
+            {
+                "role": "user",
+                "content": request.message_content
+            }
+        ]
+        logger.info(f"历史消息数: {len(history_messages)}")
+        # 将messages转换为BaseMessage
+        messages = convert_messages_to_langchain(messages)
+        logger.info(f"messages: {messages}")
+        initial_state = AgentState(
+            messages=messages,
+            iterations=0,
+            session_id=session_id
         )
+        result = await agent.run(initial_state)
+        
+        # 准备批量保存的消息列表
+        messages_to_save = convert_langchain_to_response(result["messages"])
+        # 去除历史消息
+        messages_to_save = messages_to_save[len(history_messages):]
+        
+        # 批量保存消息
+        await message_service.save_messages_batch(
+            session_id=session_id,
+            user_id=request.user_id,
+            messages=messages_to_save
+        )
+        
+        # 注册清理任务
+        background_tasks.add_task(agent.cleanup)
+        
+        return  ApiResponse.success(data=MCPChatResponse(
+            iterations=result["iterations"],
+            messages=messages_to_save
+        ))
         
     except Exception as e:
         logger.exception(f"处理会话 {session_id} 的请求时发生错误: {str(e)}")
         # 如果发生错误，清理 agent
-        if session_id in active_agents:
-            await cleanup_agent(session_id)
+        await agent.cleanup()
         raise HTTPException(
             status_code=500,
             detail=f"处理请求时发生错误: {str(e)}"
         )
-
-async def cleanup_agent(session_id: str):
-    """清理 agent 资源"""
-    if session_id in active_agents:
-        logger.info(f"清理会话 {session_id} 的资源")
-        try:
-            await active_agents[session_id].cleanup()
-        except Exception as e:
-            logger.exception(f"清理会话 {session_id} 的资源时发生错误: {str(e)}")
-        finally:
-            del active_agents[session_id]
-            logger.info(f"会话 {session_id} 的资源已清理")
-
-@router.delete("/mcp/{session_id}")
-async def end_session(session_id: str):
-    """结束指定会话"""
-    if session_id not in active_agents:
-        raise HTTPException(
-            status_code=404,
-            detail=f"会话不存在: {session_id}"
-        )
-    
-    await cleanup_agent(session_id)
-    return {"message": f"会话 {session_id} 已结束"}
