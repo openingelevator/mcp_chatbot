@@ -19,34 +19,6 @@ SYNC_PREDICT_URL = f"{REMOTE_HOST}/admet/sync_mcp_admet_predict"
 SYNC_PK_PREDICT_URL = f"{REMOTE_HOST}/pk/sync_mcp_pk_predict"
 SYNC_TOXSCAN_URL = f"{REMOTE_HOST}/funmg_api/task_mcp_sync/toxscan"
 
-@mcp.tool()
-async def get_smiles_admet_result(smiles: str):
-    """
-    input smiles, return admet result
-    :param smiles: the string of smiles
-    :return: the admet result
-    """
-
-    create_ret = await http_request(
-        "post",
-        CREATE_URL,
-        json={"smiles_list": [smiles], "name": uuid.uuid4().hex},
-        headers={"Cookie": COOKIE},
-    )
-    if create_ret:
-        task_id = create_ret.json().get("data")
-        print(f"task_id: {task_id}")
-        # 测了下，5s 以上
-        await asyncio.sleep(7)
-        predict_ret = await http_request(
-            "post",
-            GET_RET,
-            json={"smiles_index": 0, "task_id": task_id},
-            headers={"Cookie": COOKIE},
-        )
-        if predict_ret:
-            return predict_ret.json().get("data")
-    return None
 
 @mcp.tool()
 async def get_electron_microscope_recognize(img_url: str):
