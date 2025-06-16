@@ -4,6 +4,7 @@ import uvicorn
 from contextlib import asynccontextmanager
 from user.routers import router as user_router
 from chatbot.routers import router as chat_router
+from chatbot.routers import router as mcp_router
 from utils.database import create_db_and_tables, prepare_mongodb, shutdown_databases
 
 @asynccontextmanager
@@ -34,6 +35,7 @@ app.add_middleware(
 # 注册路由
 app.include_router(user_router)
 app.include_router(chat_router)
+app.include_router(mcp_router)
 
 @app.get("/")
 async def root():
