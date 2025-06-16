@@ -12,7 +12,8 @@ class MessageFactory:
         content: str,
         sequence: int,
         tool_call_id: Optional[str] = None,
-        tool_call_name: Optional[str] = None
+        tool_call_name: Optional[str] = None,
+        tool_calls: Optional[list[Any]] = None
     ) -> ChatMessage:
         """
         根据角色创建对应的消息对象
@@ -23,7 +24,7 @@ class MessageFactory:
             sequence: 消息序号
             tool_call_id: 工具调用ID (仅用于tool角色)
             tool_call_name: 工具调用名称 (仅用于tool角色)
-            
+            tool_calls: 工具调用列表 (仅用于tool角色)
         Returns:
             ChatMessage: 对应类型的消息对象
         """
@@ -43,7 +44,8 @@ class MessageFactory:
                 content=content,
                 role=role,
                 created_at=current_time,
-                sequence=sequence
+                sequence=sequence,
+                tool_calls=tool_calls
             )
         elif role == "tool":
             if not tool_call_id or not tool_call_name:

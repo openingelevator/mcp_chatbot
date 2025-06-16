@@ -1,17 +1,15 @@
-from typing import Dict, List, Any, TypedDict, Annotated, Sequence, Union, Optional
+from typing import Dict, List, Any, TypedDict, Annotated
 from langgraph.graph import StateGraph, END
 from langchain_core.messages import (
-    HumanMessage, AIMessage, SystemMessage, 
+    AIMessage, 
     FunctionMessage, BaseMessage, ToolMessage
 )
 from langchain_openai import AzureChatOpenAI
 import json
-import uuid
 from loguru import logger
 
 from config.settings import settings
-from utils.misc import get_work_dir
-from .mcp_client import MCPClient
+from ..mcp.mcp_client import load_mcp_client
 
 # 定义状态类型
 class AgentState(TypedDict):
@@ -20,10 +18,16 @@ class AgentState(TypedDict):
     session_id: Annotated[str, "会话ID"]
 
 class GraphAgent:
-    def __init__(self):
-        mcp_server_path = "/internfs/zhengdaifeng/agent_app/mcp_chatbot/mcp_servers/test_server/test_server.py"
-        self.mcp_client = MCPClient(mcp_server_path)
+    # 设置最大迭代次数
+    MAX_ITERATIONS = 10
+    
+    def __init__(self, max_iterations: int = None):
+        self.mcp_client = None
         
+        # 如果提供了自定义的最大迭代次数，则覆盖默认值
+        if max_iterations is not None:
+            self.MAX_ITERATIONS = max_iterations
+            
         # 初始化 LLM
         self.llm = AzureChatOpenAI(
             azure_deployment=settings.llm.gpt['4o']['model'],
@@ -39,7 +43,7 @@ class GraphAgent:
     async def initialize(self):
         """初始化 agent，连接到 MCP 服务器"""
         logger.info(f"正在初始化 GraphAgent...")
-        await self.mcp_client.connect()
+        self.mcp_client = await load_mcp_client()
         logger.info("已连接到 MCP 服务器")
         # 绑定 MCP 工具到 LLM
         self.llm_with_tools = self.llm.bind_tools(
@@ -80,6 +84,11 @@ class GraphAgent:
     
     def _should_use_tool(self, state: AgentState) -> str:
         """决定下一步是使用工具还是结束"""
+        # 检查是否达到最大迭代次数
+        if state["iterations"] >= self.MAX_ITERATIONS:
+            logger.warning(f"已达到最大迭代次数 {self.MAX_ITERATIONS}，强制结束工具调用循环")
+            return "end"
+            
         last_message = state["messages"][-1]
         decision = "tool" if isinstance(last_message, AIMessage) and last_message.additional_kwargs.get("tool_calls") else "end"
         logger.debug(f"状态决策: {decision}, 会话ID: {state['session_id']}, 迭代次数: {state['iterations']}")
@@ -98,21 +107,6 @@ class GraphAgent:
             logger.info(f"LLM 响应: {response}")
             logger.debug(f"LLM 响应类型: {type(response).__name__}")
             
-            # if response.additional_kwargs.get("tool_calls"):
-            #     tool_calls_messages = [
-            #         FunctionMessage(
-            #             content=str(tool_call),
-            #             name=tool_call["function"]["name"],
-            #             tool_call_id=tool_call["id"]
-            #         )
-            #         for tool_call in response.additional_kwargs["tool_calls"]
-            #     ]
-            #     return {
-            #         "messages": messages + tool_calls_messages,
-            #         "iterations": state["iterations"] + 1,
-            #         "session_id": state["session_id"]
-            #     }
-
             # 更新状态
             new_state = {
                 "messages": messages + [response],
@@ -211,19 +205,10 @@ class GraphAgent:
         logger.debug(f"MCP 调用节点完成 - 迭代次数: {new_state['iterations']}")
         return new_state
     
-    async def run(self, user_input: str, session_id: Optional[str] = None) -> Dict[str, Any]:
+    async def run(self, initial_state: AgentState) -> Dict[str, Any]:
         """运行 agent"""
-        if not session_id:
-            session_id = str(uuid.uuid4())
+        session_id = initial_state['session_id']
         logger.info(f"开始新的会话 - 会话ID: {session_id}")
-        logger.debug(f"用户输入: {user_input}")
-        
-        # 初始化状态
-        initial_state = {
-            "messages": [HumanMessage(content=user_input)],
-            "iterations": 0,
-            "session_id": session_id
-        }
         
         try:
             # 运行图
@@ -244,7 +229,6 @@ class GraphAgent:
             
             logger.info(f"会话 {session_id} 完成")
             return {
-                "response": response,
                 "session_id": session_id,
                 "iterations": final_state["iterations"],
                 "messages": final_state["messages"]
@@ -252,8 +236,8 @@ class GraphAgent:
             
         except Exception as e:
             logger.exception(f"会话 {session_id} 执行出错: {str(e)}")
+            error_msg = f"发生错误: {str(e)}"
             return {
-                "response": f"发生错误: {str(e)}",
                 "session_id": session_id,
                 "iterations": 0,
                 "messages": initial_state["messages"]

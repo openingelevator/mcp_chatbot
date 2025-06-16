@@ -73,9 +73,23 @@ class AssistantMessage(ChatMessage):
     role: str = "assistant"
     tool_calls: Optional[list[Any]] = None
 
+    def to_dict(self):
+        """重写to_dict方法以包含tool_calls字段"""
+        data = super().to_dict()
+        if self.tool_calls is not None:
+            data["tool_calls"] = self.tool_calls
+        return data
+
 class ToolMessage(ChatMessage):
     """工具消息模型"""
     role: str = "tool"
     tool_call_id: str
     tool_call_name: str
+
+    def to_dict(self):
+        """重写to_dict方法以包含工具相关字段"""
+        data = super().to_dict()
+        data["tool_call_id"] = self.tool_call_id
+        data["tool_call_name"] = self.tool_call_name
+        return data
     

@@ -1,4 +1,4 @@
-from typing import Optional, List
+from typing import Optional, List, Dict, Any
 from pydantic import BaseModel, Field
 from datetime import datetime
 
@@ -53,14 +53,13 @@ class DeleteSessionResponse(BaseModel):
     """删除会话响应模型"""
     success: bool
 
-class MessageInfo(BaseModel):
-    """消息信息模型"""
-    role: str
-    content: str
-    created_at: datetime
-
 class GetMessagesResponse(BaseModel):
     """获取消息列表响应模型"""
     total: int
-    messages: List[MessageInfo]
+    messages: List[Dict[str, Any]]
+    
+class MCPChatResponse(BaseModel):
+    """MCP聊天响应模型"""
+    iterations: int
+    messages: List[Dict[str, Any]]
     
