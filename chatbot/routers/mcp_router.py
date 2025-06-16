@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException
 from typing import Dict, Any
 from loguru import logger
 from utils.api_response import ApiResponse
-from ..mcp.mcp_client import load_mcp_client
+from chatbot.mcp.mcp_client import load_mcp_client
 
 router = APIRouter(prefix="/mcp", tags=["mcp"])
 

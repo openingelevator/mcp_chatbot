@@ -9,7 +9,7 @@ import json
 from loguru import logger
 
 from config.settings import settings
-from ..mcp.mcp_client import load_mcp_client
+from chatbot.mcp.mcp_client import load_mcp_client
 
 # 定义状态类型
 class AgentState(TypedDict):
