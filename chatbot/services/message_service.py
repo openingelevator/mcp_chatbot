@@ -13,47 +13,6 @@ class MessageService:
         self.db = mongo_cli.get_database('mcp_chatbot')
         self.session_service = SessionService()
     
-    async def save_message(self, session_id: str, user_id: str, content: str, role: str, tool_call_id: str = None, tool_call_name: str = None, tool_calls: list[Any] = None):
-        """保存消息"""
-        try:
-            # 检查会话访问权限
-            await self.session_service.check_session_access(session_id, user_id)
-            
-            # 获取当前会话的最大消息序号
-            last_message = await self.db.chat_history_messages.find_one(
-                {"session_id": session_id},
-                sort=[("sequence", -1)]
-            )
-            next_sequence = (last_message["sequence"] + 1) if last_message else 0
-            
-            # 使用消息工厂创建消息对象
-            message = MessageFactory.create_message(
-                session_id=session_id,
-                role=role,
-                content=content,
-                sequence=next_sequence,
-                tool_call_id=tool_call_id,
-                tool_call_name=tool_call_name,
-                tool_calls=tool_calls
-            )
-            
-            # 保存消息到数据库
-            await self.db.chat_history_messages.insert_one(message.to_dict())
-            
-            # 如果是用户消息，更新会话信息
-            if role == "user":
-                current_time = datetime.now(timezone.utc)
-                await self.db.chat_history_sessions.update_one(
-                    {"_id": ObjectId(session_id)},
-                    {"$set": {
-                        "title": content[:50] if len(content) > 50 else content,
-                        "updated_at": current_time
-                    }}
-                )
-        except Exception as e:
-            logger.exception(e)
-            raise HTTPException(status_code=500, detail=str(e))
-    
     async def save_messages_batch(self, session_id: str, user_id: str, messages: List[Dict[str, Any]]):
         """批量保存消息"""
         try:
