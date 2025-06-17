@@ -1,3 +1,4 @@
+import json
 from fastapi import APIRouter, HTTPException, BackgroundTasks
 from fastapi.responses import StreamingResponse
 from loguru import logger
@@ -38,7 +39,14 @@ async def chat_stream(request: ChatRequest):
                 ):
                     if chunk:
                         full_response.append(chunk)
-                        yield f"data: {chunk}\n\n"
+                        content = json.dumps(
+                            {
+                                "type": "text",
+                                "content": chunk
+                            },
+                            ensure_ascii=False
+                        )
+                        yield f"data: {content}\n\n"
                 
                 # 在流式输出完成后保存消息
                 complete_response = "".join(full_response)
