@@ -2,12 +2,15 @@ import json
 from fastapi import APIRouter, HTTPException, BackgroundTasks
 from fastapi.responses import StreamingResponse
 from loguru import logger
+from langchain_core.messages import HumanMessage
 from ..agents.langchain_agent import LangChainAgent
 from ..agents.graph_agent import GraphAgent, AgentState
+from ..agents.stream_graph_agent import StreamGraphAgent, StreamEvent, StreamEventType, ContentType
 from ..models.chat_message_api import ChatRequest, ChatResponse, MCPChatResponse
 from ..services.message_service import MessageService
 from utils.api_response import ApiResponse
 from utils.message_converter import convert_messages_to_langchain, convert_langchain_to_response
+from datetime import datetime
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 agent = LangChainAgent()
@@ -171,7 +174,7 @@ async def chat_with_mcp(request: ChatRequest, background_tasks: BackgroundTasks)
         )
         
         # 注册清理任务
-        background_tasks.add_task(agent.cleanup)
+        # background_tasks.add_task(agent.cleanup)
         
         return  ApiResponse.success(data=MCPChatResponse(
             iterations=result["iterations"],
@@ -181,8 +184,77 @@ async def chat_with_mcp(request: ChatRequest, background_tasks: BackgroundTasks)
     except Exception as e:
         logger.exception(f"处理会话 {session_id} 的请求时发生错误: {str(e)}")
         # 如果发生错误，清理 agent
-        await agent.cleanup()
+        # await agent.cleanup()
         raise HTTPException(
             status_code=500,
             detail=f"处理请求时发生错误: {str(e)}"
+        )
+
+@router.post("/stream/mcp")
+async def chat_with_mcp_stream(request: ChatRequest, background_tasks: BackgroundTasks):
+    """使用 MCP 工具进行流式对话"""
+    session_id = request.session_id
+    
+    try:             
+        # 获取 StreamGraphAgent 实例
+        agent = StreamGraphAgent()
+        await agent.initialize()
+        
+        # 准备初始状态
+        logger.info(f"开始处理会话 {session_id} 的流式请求")
+       
+        
+        # 创建初始状态
+        initial_state = AgentState(
+            messages=[HumanMessage(content=request.message_content)],
+            iterations=0,
+            session_id=session_id
+        )
+        
+        async def generate():
+            try:
+                # 流式运行agent
+                async for event in agent.stream_run(initial_state):
+                    # 将事件转换为JSON字符串
+                    event_json = json.dumps(
+                        event,
+                        ensure_ascii=False
+                    )
+                    yield f"data: {event_json}\n\n"
+                    
+                
+                # 清理资源
+                # background_tasks.add_task(agent.cleanup)
+                
+            except Exception as e:
+                logger.exception(f"流式处理过程中发生错误: {str(e)}")
+                error_event = json.dumps(
+                    {
+                        "type": "error",
+                        "data": str(e)
+                    },
+                    ensure_ascii=False
+                )
+                yield f"data: {error_event}\n\n"
+                
+                # 发生错误时也需要清理资源
+                # background_tasks.add_task(agent.cleanup)
+        
+        return StreamingResponse(
+            generate(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no"
+            }
+        )
+    except Exception as e:
+        logger.exception(f"初始化流式对话时发生错误: {str(e)}")
+        # 如果发生错误，清理 agent
+        # if 'agent' in locals():
+            # await agent.cleanup()
+        raise HTTPException(
+            status_code=500,
+            detail=f"初始化流式对话时发生错误: {str(e)}"
         )

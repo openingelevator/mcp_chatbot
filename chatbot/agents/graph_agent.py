@@ -247,4 +247,4 @@ class GraphAgent:
         """清理资源"""
         logger.info("正在清理 GraphAgent 资源...")
         await self.mcp_client.cleanup()
-        logger.info("资源清理完成") 
+        logger.info("资源清理完成")

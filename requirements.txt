@@ -19,8 +19,11 @@ passlib[bcrypt]>=1.7.4
 email-validator>=2.1.0.post1
 python-jose[cryptography]>=3.3.0
 aiostream==0.5.2
-langchain==0.3.25
-langchain-openai==0.3.19
-langgraph==0.3.1
+# langchain==0.3.25
+# langchain-openai==0.3.19
+# langgraph==0.3.1
 mcp[cli]==1.6.0
 httpx==0.28.1
+langchain-openai>=0.2.8
+langchain==0.3.1
+langgraph>=0.2.39
