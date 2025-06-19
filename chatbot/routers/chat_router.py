@@ -5,7 +5,7 @@ from loguru import logger
 from langchain_core.messages import HumanMessage
 from ..agents.langchain_agent import LangChainAgent
 from ..agents.graph_agent import GraphAgent, AgentState
-from ..agents.stream_graph_agent import StreamGraphAgent, StreamEvent, StreamEventType, ContentType
+from ..agents.stream_graph_agent import StreamGraphAgent, StreamEventType
 from ..models.chat_message_api import ChatRequest, ChatResponse, MCPChatResponse
 from ..services.message_service import MessageService
 from utils.api_response import ApiResponse
@@ -202,15 +202,24 @@ async def chat_with_mcp_stream(request: ChatRequest, background_tasks: Backgroun
         
         # 准备初始状态
         logger.info(f"开始处理会话 {session_id} 的流式请求")
-       
-        
+        history_messages = await message_service.get_history_messages(session_id)
+        messages = history_messages + [
+            {
+                "role": "user",
+                "content": request.message_content
+            }
+        ]
+        logger.info(f"历史消息数: {len(history_messages)}")
+        # 将messages转换为BaseMessage
+        messages = convert_messages_to_langchain(messages)
+        logger.info(f"messages: {messages}")
         # 创建初始状态
         initial_state = AgentState(
-            messages=[HumanMessage(content=request.message_content)],
+            messages=messages,
             iterations=0,
             session_id=session_id
         )
-        
+        agent.set_graph_state(initial_state)
         async def generate():
             try:
                 # 流式运行agent
@@ -221,7 +230,15 @@ async def chat_with_mcp_stream(request: ChatRequest, background_tasks: Backgroun
                         ensure_ascii=False
                     )
                     yield f"data: {event_json}\n\n"
-                    
+                    if event['type'] == StreamEventType.COMPLETE:
+                        final_state = agent.get_graph_state()
+                        messages_to_save = convert_langchain_to_response(final_state["messages"])
+                        messages_to_save = messages_to_save[len(history_messages):]
+                        await message_service.save_messages_batch(
+                            session_id=session_id,
+                            user_id=request.user_id,
+                            messages=messages_to_save
+                        )
                 
                 # 清理资源
                 # background_tasks.add_task(agent.cleanup)

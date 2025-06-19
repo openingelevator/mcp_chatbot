@@ -88,4 +88,4 @@ async def get_session_messages(session_id: str, skip: int = 0, limit: int = 20):
         return ApiResponse.success(data=GetMessagesResponse(**result), msg="获取会话消息列表成功")
     except Exception as e:
         logger.exception(e)
-        raise HTTPException(status_code=500, detail=str(e)) 
+        raise HTTPException(status_code=500, detail=str(e))

@@ -32,6 +32,8 @@ class StreamEventType(str, Enum):
     TOOL_END = "tool_stop"
     TOOL_ERROR = "tool_error"
     
+    # 消息持久化
+    MESSAGE_PERSIST = "message_persist"
 
 # 内容类型
 class ContentType(str, Enum):
@@ -79,6 +81,8 @@ class StreamGraphAgent:
         # 创建图
         self.workflow = self._create_graph()
         
+        self.graph_state = None
+        
     async def initialize(self):
         """初始化 agent，连接到 MCP 服务器"""
         logger.info(f"正在初始化 GraphAgent...")
@@ -120,6 +124,12 @@ class StreamGraphAgent:
         logger.info("工作流图创建完成")
         
         return workflow.compile()
+    
+    def get_graph_state(self):
+        return self.graph_state
+    
+    def set_graph_state(self, state: AgentState):
+        self.graph_state = state
     
     def _should_use_tool(self, state: AgentState) -> str:
         """决定下一步是使用工具还是结束"""
@@ -182,6 +192,7 @@ class StreamGraphAgent:
                 "session_id": state["session_id"]
             }
             logger.debug(f"agent 节点完成 - 新迭代次数: {new_state['iterations']}")
+            self.set_graph_state(new_state)
             yield new_state
             
         except Exception as e:
@@ -276,6 +287,7 @@ class StreamGraphAgent:
             "session_id": state["session_id"]
         }
         logger.debug(f"MCP 调用节点完成 - 迭代次数: {new_state['iterations']}")
+        self.set_graph_state(new_state)
         yield new_state
 
     async def stream_run(self, initial_state: AgentState) -> AsyncGenerator[StreamEvent, None]:
@@ -373,7 +385,7 @@ class StreamGraphAgent:
                             timestamp=datetime.now().isoformat()
                         )
                         iterations += 1
-            
+                                        
             # 发送完成事件
             logger.info(f"Agent流式运行完成 - 会话ID: {session_id}")
             yield StreamEvent(

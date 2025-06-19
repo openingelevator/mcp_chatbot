@@ -41,8 +41,6 @@ class ChatMessage(BaseModel):
     session_id: str
     content: str
     created_at: datetime
-    sequence: int  # 消息序号，用于保证对话顺序
-    
 
     @classmethod
     def from_dict(cls, data: dict) -> 'ChatMessage':
@@ -52,7 +50,6 @@ class ChatMessage(BaseModel):
             role=data['role'],
             content=data['content'],
             created_at=data['created_at'],
-            sequence=data['sequence']
         )
 
     def to_dict(self):
@@ -61,7 +58,6 @@ class ChatMessage(BaseModel):
             "role": self.role,
             "content": self.content,
             "created_at": self.created_at,
-            "sequence": self.sequence
         }
 
 class UserMessage(ChatMessage):

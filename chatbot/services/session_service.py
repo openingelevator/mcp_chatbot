@@ -112,15 +112,16 @@ class SessionService:
             
             last_message = await self.db.chat_history_messages.find_one(
                 {"session_id": session_id},
-                sort=[("sequence", -1)]
+                sort=[("index", -1)]
             )
-            
+            logger.info(f"last_message: {last_message}")
+            last_message["_id"] = str(last_message["_id"])
             return {
                 "session_id": str(session["_id"]),
                 "title": session["title"],
                 "created_at": session["created_at"],
                 "updated_at": session["updated_at"],
-                "last_message": last_message["content"] if last_message else None,
+                "last_message": last_message if last_message else None ,
             }
         except HTTPException:
             raise

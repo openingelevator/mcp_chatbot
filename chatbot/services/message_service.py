@@ -3,6 +3,7 @@ from fastapi import HTTPException
 from loguru import logger
 from bson import ObjectId
 from typing import Any, List, Dict
+import json
 
 from .session_service import SessionService
 from utils.database import mongo_cli
@@ -22,15 +23,15 @@ class MessageService:
             # 获取当前会话的最大消息序号
             last_message = await self.db.chat_history_messages.find_one(
                 {"session_id": session_id},
-                sort=[("sequence", -1)]
+                sort=[("index", -1)]
             )
-            next_sequence = (last_message["sequence"] + 1) if last_message else 0
+            next_index = (last_message["index"] + 1) if last_message else 0
             
             # 准备批量插入的消息列表
             message_objects = []
             user_message_content = None
             
-            for idx, msg in enumerate(messages):
+            for msg in messages:
                 role = msg.get("role")
                 content = msg.get("content", "")
                 tool_call_id = msg.get("tool_call_id")
@@ -46,7 +47,6 @@ class MessageService:
                     session_id=session_id,
                     role=role,
                     content=content,
-                    sequence=next_sequence + idx,
                     tool_call_id=tool_call_id,
                     tool_call_name=tool_call_name,
                     tool_calls=tool_calls
@@ -56,7 +56,8 @@ class MessageService:
             
             # 批量插入消息
             if message_objects:
-                await self.db.chat_history_messages.insert_many(message_objects)
+                merged_messages = self.merge_conversation_turns(message_objects, next_index, session_id)
+                await self.db.chat_history_messages.insert_many(merged_messages)
             
             # 如果有用户消息，更新会话信息
             if user_message_content:
@@ -73,35 +74,85 @@ class MessageService:
         except Exception as e:
             logger.exception(e)
             raise HTTPException(status_code=500, detail=str(e))
+
+    def merge_conversation_turns(self, messages: List[Dict[str, Any]], index: int = 0, session_id: str = None) -> List[Dict[str, Any]]:
+        """合并对话轮次 - 将每个用户查询及其相关回复合并为一个对话轮次"""
+        if not messages:
+            return []
+        
+        merged_turns = []
+        current_assistant_turn = None
+        turn_index = index
+        
+        for message in messages:
+            role = message["role"]
+            
+            if role == "user":
+                # 如果有未完成的 assistant turn，先添加到结果中
+                if current_assistant_turn and current_assistant_turn["messages"]:
+                    current_assistant_turn["index"] = turn_index
+                    merged_turns.append(current_assistant_turn)
+                    turn_index += 1
+                
+                # 创建新的 user turn
+                user_turn = {
+                    "session_id": session_id,
+                    "messages": [message],
+                    "sender": "user",
+                    "index": turn_index
+                }
+                merged_turns.append(user_turn)
+                turn_index += 1
+                
+                # 重置 assistant turn
+                current_assistant_turn = {
+                    "session_id": session_id,
+                    "messages": [],
+                    "sender": "assistant",
+                    "index": -1  # 将在添加时设置正确的 index
+                }
+                
+            elif role == "assistant" or role == "tool":
+                # 如果没有当前的 assistant turn，创建一个新的
+                if current_assistant_turn is None:
+                    current_assistant_turn = {
+                        "session_id": session_id,
+                        "messages": [],
+                        "sender": "assistant",
+                        "index": -1
+                    }
+                
+                current_assistant_turn["messages"].append(message)
+
+        # 处理最后的 assistant turn
+        if current_assistant_turn and current_assistant_turn["messages"]:
+            current_assistant_turn["index"] = turn_index
+            merged_turns.append(current_assistant_turn)
+        
+        return merged_turns
     
-    def add_additional_fields(self, message: dict):
-        """添加额外的字段"""
-        msg_data = {
-            "role": message["role"],
-            "content": message["content"]
-        }
-        if message["role"] == "tool":
-            msg_data["tool_call_id"] = message.get("tool_call_id", "")
-            msg_data["tool_call_name"] = message.get("tool_call_name", "")
-        elif message["role"] == "assistant" and "tool_calls" in message and message["tool_calls"]:
-            msg_data["tool_calls"] = message["tool_calls"]
-        return msg_data
-    
-    async def get_history_messages(self, session_id: str, limit: int = 10):
+    def convert_to_indepedent_messages(self, turn_messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """将数据库中整合的消息轮次转换为独立的消息"""
+        independent_messages = []
+        for turn in turn_messages:
+            independent_messages.extend(turn["messages"])
+        return independent_messages
+
+    async def get_history_messages(self, session_id: str, limit: int = 20):
         """获取会话历史消息"""
         try:
             # 获取最近的消息，按序号排序
             cursor = self.db.chat_history_messages.find(
                 {"session_id": session_id}
-            ).sort("sequence", -1).limit(limit)
+            ).sort("index", -1).limit(limit)
             
             messages = []
             async for msg in cursor:
-                message_data = self.add_additional_fields(msg)                
-                messages.append(message_data)
+                messages.append(msg)
             
             # 反转消息列表，使其按序号正序排列
             messages.reverse()
+            messages = self.convert_to_indepedent_messages(messages)
             return messages
         except Exception as e:
             logger.exception(e)
@@ -109,27 +160,69 @@ class MessageService:
 
     async def get_messages(self, session_id: str, skip: int = 0, limit: int = 20):
         """获取会话消息列表，支持分页"""
-        try:
-            # 获取消息总数
-            total = await self.db.chat_history_messages.count_documents({"session_id": session_id})
-            
+        try:        
+            total = await self.db.chat_history_messages.count_documents({
+                "session_id": session_id,
+            })
             # 获取分页的消息列表，按序号排序
             cursor = self.db.chat_history_messages.find(
                 {"session_id": session_id}
-            ).sort("sequence", -1).skip(skip).limit(limit)
+            ).sort("index", -1).skip(skip).limit(limit)
             
-            messages = []
+            turn_messages = []
             async for msg in cursor:
-                msg_data = self.add_additional_fields(msg)
-                msg_data["created_at"] = msg["created_at"]
-                messages.append(msg_data)
+                turn_messages.append(msg)
+                
+            formatted_turn_messages = []
+            for turn in turn_messages:
+                formatted_turn = {
+                    "uuid": str(turn["_id"]),
+                    "content": [],
+                    "sender": turn["sender"],
+                    "index": turn["index"],
+                }
+                for msg in turn["messages"]:
+                    if msg["role"] == "user":
+                        formatted_turn["content"].append({
+                            "type": "text",
+                            "text": msg["content"],
+                            "created_at": msg["created_at"]
+                        })
+                    elif msg["role"] == "assistant":
+                        if msg['content'] != "":
+                            formatted_turn["content"].append({
+                                "type": "text",
+                                "text": msg["content"],
+                                "created_at": msg["created_at"]
+                            })
+                        
+                        if msg.get('tool_calls') is not None and len(msg.get('tool_calls')) > 0:
+                            for tool_call in msg['tool_calls']:
+                                formatted_turn["content"].append({
+                                    "type": "tool_use",
+                                    "name": tool_call['function']['name'],
+                                    "input": tool_call['function']['arguments'],
+                                    "id": tool_call['id'],
+                                    "created_at": msg["created_at"]
+                                })
+                    elif msg["role"] == "tool":
+                        if msg['content'] != "":
+                            formatted_turn["content"].append({
+                                "type": "tool_result",
+                                "content": msg["content"],
+                                "name": msg["tool_call_name"],
+                                "id": msg["tool_call_id"],
+                                "created_at": msg["created_at"]
+                            })
+                        
+                formatted_turn_messages.append(formatted_turn)
             
             # 反转消息列表，使其按序号正序排列
-            messages.reverse()
+            formatted_turn_messages.reverse()
             
             return {
                 "total": total,
-                "messages": messages
+                "messages": formatted_turn_messages
             }
         except Exception as e:
             logger.exception(e)

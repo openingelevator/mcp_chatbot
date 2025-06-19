@@ -10,7 +10,6 @@ class MessageFactory:
         session_id: str,
         role: str,
         content: str,
-        sequence: int,
         tool_call_id: Optional[str] = None,
         tool_call_name: Optional[str] = None,
         tool_calls: Optional[list[Any]] = None
@@ -21,7 +20,6 @@ class MessageFactory:
         Args:
             role: 消息角色 (user/assistant/tool)
             content: 消息内容
-            sequence: 消息序号
             tool_call_id: 工具调用ID (仅用于tool角色)
             tool_call_name: 工具调用名称 (仅用于tool角色)
             tool_calls: 工具调用列表 (仅用于tool角色)
@@ -36,7 +34,6 @@ class MessageFactory:
                 content=content,
                 role=role,
                 created_at=current_time,
-                sequence=sequence
             )
         elif role == "assistant":
             return AssistantMessage(
@@ -44,7 +41,6 @@ class MessageFactory:
                 content=content,
                 role=role,
                 created_at=current_time,
-                sequence=sequence,
                 tool_calls=tool_calls
             )
         elif role == "tool":
@@ -57,7 +53,6 @@ class MessageFactory:
                 tool_call_id=tool_call_id,
                 tool_call_name=tool_call_name,
                 created_at=current_time,
-                sequence=sequence
             )
         else:
             raise ValueError(f"Unsupported message role: {role}") 
