@@ -210,14 +210,6 @@ class StreamGraphAgent:
         last_message = messages[-1]
         logger.info(f"执行 MCP 调用节点 - 会话ID: {state['session_id']}, 迭代次数: {state['iterations']}")
         
-        if not isinstance(last_message, AIMessage) or not last_message.additional_kwargs.get("tool_calls"):
-            logger.warning("最后一条消息不是 AI 消息或没有工具调用")
-            yield {
-                "messages": messages,
-                "iterations": state["iterations"],
-                "session_id": state["session_id"]
-            }
-        
         # 获取工具调用信息
         tool_calls = last_message.additional_kwargs["tool_calls"]
         if not tool_calls:
@@ -227,6 +219,7 @@ class StreamGraphAgent:
                 "iterations": state["iterations"],
                 "session_id": state["session_id"]
             }
+            return
         
         # 处理所有工具调用
         new_messages = messages.copy()
@@ -272,6 +265,7 @@ class StreamGraphAgent:
                 "iterations": state["iterations"],
                 "session_id": state["session_id"]
             }
+            return
         
         yield {
             "type": ContentType.TOOL_CALL,
@@ -283,7 +277,7 @@ class StreamGraphAgent:
         logger.info(f"MCP 调用节点完成 - 新消息: {new_messages}")
         new_state = {
             "messages": new_messages,
-            "iterations": state["iterations"],
+            "iterations": state["iterations"] + 1,
             "session_id": state["session_id"]
         }
         logger.debug(f"MCP 调用节点完成 - 迭代次数: {new_state['iterations']}")
@@ -368,7 +362,13 @@ class StreamGraphAgent:
                     chunk = event['data']['chunk']
                     message_type = chunk.get('type', '')
                     if message_type == ContentType.TOOL_CALL:
-                        tool_calls = [tool_call.content for tool_call in chunk.get('tool_calls', [])]
+                        tool_calls = [
+                            {
+                                'content': tool_call.content,
+                                'name': tool_call.name,
+                                'tool_call_id': tool_call.tool_call_id
+                            } for tool_call in chunk.get('tool_calls', [])
+                        ]
                         logger.info(f"MCP 工具调用节点结束: {tool_calls}")
                         yield StreamEvent(
                             type=StreamEventType.TOOL_RESULT,

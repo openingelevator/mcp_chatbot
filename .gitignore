@@ -1,6 +1,7 @@
 **/__pycache__/
 *.pyc
 /.conda/*
+tests/*
 test.py
 dump.rdb
 .env
