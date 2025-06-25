@@ -33,6 +33,11 @@ class MongoDBSettings(BaseModel):
 class LLMSettings(BaseModel):
     gpt: Dict[str, Any]
     embedding_function: Dict[str, Any]
+    
+class FileSettings(BaseModel):
+    upload_base_dir: Dict[str, str]
+    file_host: Dict[str, str]
+    max_file_size: int
 
 class Settings(BaseModel):
     jwt: JWTSettings
@@ -40,23 +45,28 @@ class Settings(BaseModel):
     mongodb: MongoDBSettings
     llm: LLMSettings
     redis: RedisSettings
-
+    file: FileSettings
+    
 def load_config() -> Settings:
     db_config_path = Path(__file__).parent / "db.yml"
     jwt_config_path = Path(__file__).parent / "jwt.yml"
     llm_config_path = Path(__file__).parent / "llm.yml"
+    file_config_path = Path(__file__).parent / "file.yml"
     with open(db_config_path, 'r') as f:
         db_config_data = yaml.safe_load(f)
     with open(jwt_config_path, 'r') as f:
         jwt_config_data = yaml.safe_load(f)
     with open(llm_config_path, 'r') as f:
         llm_config_data = yaml.safe_load(f)
+    with open(file_config_path, 'r') as f:
+        file_config_data = yaml.safe_load(f)
     return Settings(
         jwt=JWTSettings(**jwt_config_data['jwt']),
         sqlite=SqliteSettings(**db_config_data['sqlite']),
         mongodb=MongoDBSettings(**db_config_data['mongodb']),
         llm=LLMSettings(**llm_config_data),
-        redis=RedisSettings(**db_config_data['redis'])
+        redis=RedisSettings(**db_config_data['redis']),
+        file=FileSettings(**file_config_data['file'])
     )
 
 # 创建全局配置实例
