@@ -234,7 +234,7 @@ async def get_electron_microscope_recognize(img_url: str):
         url,
     ) as proxy:
         bin_img = xmlrpc.client.Binary(img_data)
-        ret = proxy.run_single(bin_img, filename, "model_general", "GPU", False)
+        ret = proxy.run_single(bin_img, filename, "model_general", "GPU", True)
         return ret
 
 

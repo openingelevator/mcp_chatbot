@@ -37,6 +37,7 @@ class MessageService:
                 tool_call_id = msg.get("tool_call_id")
                 tool_call_name = msg.get("tool_call_name")
                 tool_calls = msg.get("tool_calls")
+                attachments = msg.get("attachments")
                 
                 # 记录用户消息内容用于更新会话标题
                 if role == "user":
@@ -49,7 +50,8 @@ class MessageService:
                     content=content,
                     tool_call_id=tool_call_id,
                     tool_call_name=tool_call_name,
-                    tool_calls=tool_calls
+                    tool_calls=tool_calls,
+                    attachments=attachments
                 )
                 
                 message_objects.append(message.to_dict())

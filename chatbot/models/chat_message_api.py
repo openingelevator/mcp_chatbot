@@ -11,6 +11,7 @@ class BaseRequest(BaseModel):
 class ChatRequest(BaseRequest):
     """聊天请求模型"""
     message_content: str
+    attachments: Optional[list[Any]] = None
 
 # 请求模型
 class CreateSessionRequest(BaseModel):

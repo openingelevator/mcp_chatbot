@@ -144,11 +144,14 @@ async def chat_with_mcp(request: ChatRequest, background_tasks: BackgroundTasks)
         # 运行对话
         logger.info(f"开始处理会话 {session_id} 的请求")
         history_messages = await message_service.get_history_messages(session_id)
-        messages = history_messages + [
-            {
+        user_query = {
                 "role": "user",
                 "content": request.message_content
-            }
+        }
+        if request.attachments:
+            user_query["attachments"] = request.attachments
+        messages = history_messages + [
+            user_query
         ]
         logger.info(f"历史消息数: {len(history_messages)}")
         # 将messages转换为BaseMessage
@@ -161,10 +164,9 @@ async def chat_with_mcp(request: ChatRequest, background_tasks: BackgroundTasks)
         )
         result = await agent.run(initial_state)
         
-        # 准备批量保存的消息列表
-        messages_to_save = convert_langchain_to_response(result["messages"])
-        # 去除历史消息
-        messages_to_save = messages_to_save[len(history_messages):]
+        # 准备批量保存的消息列表，去除历史消息
+        result["messages"] = result["messages"][len(history_messages):]
+        messages_to_save = convert_langchain_to_response(result["messages"], request.attachments)
         
         # 批量保存消息
         await message_service.save_messages_batch(
@@ -203,11 +205,14 @@ async def chat_with_mcp_stream(request: ChatRequest, background_tasks: Backgroun
         # 准备初始状态
         logger.info(f"开始处理会话 {session_id} 的流式请求")
         history_messages = await message_service.get_history_messages(session_id)
-        messages = history_messages + [
-            {
+        user_query = {
                 "role": "user",
                 "content": request.message_content
-            }
+        }
+        if request.attachments:
+            user_query["attachments"] = request.attachments
+        messages = history_messages + [
+            user_query
         ]
         logger.info(f"历史消息数: {len(history_messages)}")
         # 将messages转换为BaseMessage
@@ -232,8 +237,11 @@ async def chat_with_mcp_stream(request: ChatRequest, background_tasks: Backgroun
                     yield f"data: {event_json}\n\n"
                     if event['type'] == StreamEventType.COMPLETE:
                         final_state = agent.get_graph_state()
-                        messages_to_save = convert_langchain_to_response(final_state["messages"])
-                        messages_to_save = messages_to_save[len(history_messages):]
+                        # 去除历史消息
+                        final_state["messages"] = final_state["messages"][len(history_messages):]
+                        messages_to_save = convert_langchain_to_response(
+                            final_state["messages"], 
+                            request.attachments)
                         await message_service.save_messages_batch(
                             session_id=session_id,
                             user_id=request.user_id,

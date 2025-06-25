@@ -1,7 +1,7 @@
 from typing import List, Dict
 from langchain_core.messages import BaseMessage, HumanMessage, AIMessage, ToolMessage
 from loguru import logger
-
+import re
 def convert_messages_to_langchain(messages: List[Dict[str, str]]) -> List[BaseMessage]:
     """将数据库消息格式转换为LangChain消息格式"""
     converted_messages = []
@@ -11,7 +11,25 @@ def convert_messages_to_langchain(messages: List[Dict[str, str]]) -> List[BaseMe
         content = msg["content"]
         
         if role == "user":
-            converted_messages.append(HumanMessage(content=content))
+            if msg.get("attachments") is None :
+                converted_messages.append(HumanMessage(content=content))
+            else:
+                attachments = msg.get("attachments")
+                # 目前只处理图片附件
+                if len(attachments) > 0:
+                    content=[{"type": "text", "text": content}]
+                    # 拼接图片的原始链接使llm可以正确调用
+                    attachment_url_str = "<attachment_urls>"
+                    for attachment in attachments:
+                        if attachment.get("file_type") == "image":
+                            usr_str = f"<url>{attachment.get('url')}</url>"
+                            attachment_url_str += f"{usr_str};"
+                            content.append({"type": "image_url", "image_url": {"url": attachment.get("url")}})
+                    attachment_url_str += "</attachment_urls>"
+                    content.append({"type": "text", "text": attachment_url_str})
+                    converted_messages.append(HumanMessage(content=content))
+                else:
+                    converted_messages.append(HumanMessage(content=content))
         elif role == "assistant":
             # 创建AIMessage，如果有tool_calls则包含在additional_kwargs中
             additional_kwargs = {}
@@ -43,7 +61,7 @@ def convert_messages_to_langchain(messages: List[Dict[str, str]]) -> List[BaseMe
     return converted_messages
 
 
-def convert_langchain_to_response(messages: List[BaseMessage]) -> List[Dict[str, str]]:
+def convert_langchain_to_response(messages: List[BaseMessage], attachments: List[Dict[str, str]] = None) -> List[Dict[str, str]]:
     """将LangChain消息格式转换为数据库消息格式"""
     converted_messages = []
     for message in messages:
@@ -68,8 +86,15 @@ def convert_langchain_to_response(messages: List[BaseMessage]) -> List[Dict[str,
                 msg_data["tool_calls"] = tool_calls
             converted_messages.append(msg_data)
         else:
-            converted_messages.append({
+            msg_data = {
                 "role": "user",
                 "content": content
-            })
+            }
+            if attachments is not None:
+                msg_data["attachments"] = attachments
+            
+            if isinstance(content, list) and len(content)>0:
+                msg_data['content'] = content[0]['text']
+                
+            converted_messages.append(msg_data)
     return converted_messages

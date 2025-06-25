@@ -12,7 +12,8 @@ class MessageFactory:
         content: str,
         tool_call_id: Optional[str] = None,
         tool_call_name: Optional[str] = None,
-        tool_calls: Optional[list[Any]] = None
+        tool_calls: Optional[list[Any]] = None,
+        attachments: Optional[list[Any]] = None
     ) -> ChatMessage:
         """
         根据角色创建对应的消息对象
@@ -34,6 +35,7 @@ class MessageFactory:
                 content=content,
                 role=role,
                 created_at=current_time,
+                attachments=attachments
             )
         elif role == "assistant":
             return AssistantMessage(

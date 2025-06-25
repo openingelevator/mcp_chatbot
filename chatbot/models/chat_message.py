@@ -63,6 +63,13 @@ class ChatMessage(BaseModel):
 class UserMessage(ChatMessage):
     """用户消息模型"""
     role: str = "user"
+    attachments: Optional[list[Any]] = None
+
+    def to_dict(self):
+        data = super().to_dict()
+        if self.attachments is not None:
+            data["attachments"] = self.attachments
+        return data
 
 class AssistantMessage(ChatMessage):
     """助手消息模型"""
