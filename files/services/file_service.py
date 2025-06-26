@@ -102,6 +102,13 @@ class FileService:
         
         return db_file
     
+    def save_file(self, file: File) -> File:
+        """保存文件"""
+        self.session.add(file)
+        self.session.commit()
+        self.session.refresh(file)
+        return file
+    
     def get_file(self, file_id: int) -> Optional[File]:
         """获取文件信息"""
         file = self.session.get(File, file_id)

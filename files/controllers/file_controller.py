@@ -2,7 +2,7 @@ from fastapi import HTTPException, File as UploadFileType
 from sqlmodel import Session
 from fastapi.responses import FileResponse
 import os
-
+from loguru import logger
 from files.models.file_api import FileUploadResponse, FileDeleteResponse
 from files.services.file_service import FileService
 
@@ -31,7 +31,9 @@ class FileController:
         
         # 检查文件类型
         file_extension = file.filename.split('.')[-1].lower()
-        if file_extension not in ALLOWED_FILE_EXTENSIONS[file.file_type]:
+        mine_type = self.file_service._get_mime_type(file.filename)
+        file_type = self.file_service._get_file_type(mine_type)
+        if file_extension not in ALLOWED_FILE_EXTENSIONS[file_type]:
             raise HTTPException(status_code=400, detail="不支持的文件类型")
         
         # 上传文件
@@ -82,6 +84,7 @@ class FileController:
         """下载文件"""
         # 获取文件信息
         file = self.file_service.get_file_by_filename(filename)
+        logger.info(f"下载文件: {file}")
         if not file:
             raise HTTPException(status_code=404, detail="文件不存在")
         
