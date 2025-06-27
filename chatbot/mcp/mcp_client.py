@@ -105,12 +105,12 @@ class MCPClient:
         await self.exit_stack.aclose() 
         
         
-mcp_server_path = str(get_work_dir() / "mcp_servers/molecular_property_prediction/main.py")
-# mcp_server_path = str(get_work_dir() / "mcp_servers/test_server/test_server.py")
-logger.info(f"MCP server path: {mcp_server_path}")
-mcp_client = MCPClient(mcp_server_path)
+# mcp_server_path = str(get_work_dir() / "mcp_servers/molecular_property_prediction/main.py")
+# # mcp_server_path = str(get_work_dir() / "mcp_servers/test_server/test_server.py")
+# logger.info(f"MCP server path: {mcp_server_path}")
+# mcp_client = MCPClient(mcp_server_path)
 
-async def load_mcp_client():
-    if not mcp_client.session:
-        await mcp_client.connect()
-    return mcp_client
+# async def load_mcp_client():
+#     if not mcp_client.session:
+#         await mcp_client.connect()
+#     return mcp_client

@@ -9,6 +9,7 @@ dump.rdb
 .DS_Store
 config/*.yml
 config/*.conf
+config/*.json
 *.db
 *.log
 logs/

@@ -12,7 +12,9 @@ import json
 from loguru import logger
 
 from config.settings import settings
-from chatbot.mcp.mcp_client import load_mcp_client
+from chatbot.tools.mcp import MCPClients, server_configs
+from chatbot.tools.python_execute import PythonExecute
+from chatbot.tools.tool_collection import ToolCollection
 
 # 定义流式事件类型
 class StreamEventType(str, Enum):
@@ -62,7 +64,9 @@ class StreamGraphAgent:
     MAX_ITERATIONS = 10
     
     def __init__(self, max_iterations: int = None):
-        self.mcp_client = None
+        self.mcp_clients: MCPClients = MCPClients()
+        self.available_tools: ToolCollection = ToolCollection(PythonExecute())
+        self.connected_servers: Dict[str, str] = {}
         
         # 如果提供了自定义的最大迭代次数，则覆盖默认值
         if max_iterations is not None:
@@ -86,14 +90,58 @@ class StreamGraphAgent:
     async def initialize(self):
         """初始化 agent，连接到 MCP 服务器"""
         logger.info(f"正在初始化 GraphAgent...")
-        self.mcp_client = await load_mcp_client()
-        logger.info("已连接到 MCP 服务器")
-        # 绑定 MCP 工具到 LLM
-        self.llm_with_tools = self.llm.bind_tools(
-            self.mcp_client.get_tool_schemas()
-        )
-        logger.info(f"已绑定 {len(self.mcp_client.get_tool_schemas())} 个 MCP 工具到 LLM")
         
+        for server_id, server_config in server_configs.items():
+            try:
+                if server_config.type == "sse":
+                    if server_config.url:
+                        await self.connect_mcp_server(server_config.url, server_id)
+                        logger.info(
+                            f"连接到mcp服务器 {server_id} 使用url {server_config.url}"
+                        )
+                elif server_config.type == "stdio":
+                    if server_config.command:
+                        await self.connect_mcp_server(
+                            server_config.command,
+                            server_id,
+                            use_stdio=True,
+                            stdio_args=server_config.args,
+                        )
+                        logger.info(
+                            f"连接到mcp服务器 {server_id} 使用命令 {server_config.command}"
+                        )
+            except Exception as e:
+                logger.error(f"连接到mcp服务器 {server_id} 失败: {e}")
+
+    
+        # 绑定 MCP 工具到 LLM
+        tool_schema = self.available_tools.to_params()
+        self.llm_with_tools = self.llm.bind_tools(tool_schema)
+        logger.info(f"已绑定 {len(tool_schema)} 个 MCP 工具到 LLM")
+        
+    async def connect_mcp_server(
+        self,
+        server_url: str,
+        server_id: str = "",
+        use_stdio: bool = False,
+        stdio_args: List[str] = None,
+    ) -> None:
+        """Connect to an MCP server and add its tools."""
+        if use_stdio:
+            await self.mcp_clients.connect_stdio(
+                server_url, stdio_args or [], server_id
+            )
+            self.connected_servers[server_id or server_url] = server_url
+        else:
+            await self.mcp_clients.connect_sse(server_url, server_id)
+            self.connected_servers[server_id or server_url] = server_url
+
+        # Update available tools with only the new tools from this server
+        new_tools = [
+            tool for tool in self.mcp_clients.tools if tool.server_id == server_id
+        ]
+        self.available_tools.add_tools(*new_tools)
+    
     def _create_graph(self) -> StateGraph:
         logger.info("正在创建工作流图...")
         # 创建图实例
@@ -235,7 +283,7 @@ class StreamGraphAgent:
             
             try:
                 # 执行 MCP 工具调用
-                tool_output = await self.mcp_client.call_tool(tool_name, tool_args)
+                tool_output = await self.available_tools.execute(name=tool_name, tool_input=tool_args)
                 logger.info(f"MCP 工具 {tool_name} 调用成功")
                 logger.debug(f"工具输出: {tool_output}")
                 
@@ -411,5 +459,5 @@ class StreamGraphAgent:
     async def cleanup(self):
         """清理资源"""
         logger.info("正在清理 GraphAgent 资源...")
-        await self.mcp_client.cleanup()
+        await self.mcp_clients.disconnect()
         logger.info("资源清理完成")
