@@ -11,7 +11,6 @@ from langchain_openai import AzureChatOpenAI
 import json
 from loguru import logger
 
-from chatbot.tools.electron_microscope import get_electron_microscope_report
 from config.settings import settings
 from chatbot.mcp.mcp_client import load_mcp_client
 
@@ -240,10 +239,6 @@ class StreamGraphAgent:
                 logger.info(f"MCP 工具 {tool_name} 调用成功")
                 logger.debug(f"工具输出: {tool_output}")
                 
-                if tool_name == "get_electron_microscope_recognize":
-                    src_file_name = tool_args.get("img_url")
-                    tool_output = get_electron_microscope_report(src_file_name, json.loads(tool_output))
-                    
                 # 创建工具响应消息
                 tool_message = ToolMessage(
                     content=str(tool_output),
