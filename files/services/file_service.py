@@ -30,16 +30,13 @@ class FileService:
         """确保上传目录存在"""
         os.makedirs(self.upload_base_dir, exist_ok=True)
     
-    def _get_file_path(self, filename: str, session_id: str, user_id: int) -> str:
+    def _get_file_path(self, filename: str, user_id: int) -> str:
         """获取文件存储路径"""
         # 创建用户目录
         user_dir = os.path.join(self.upload_base_dir, 'user_' + str(user_id))
         os.makedirs(user_dir, exist_ok=True)
-        # 创建会话目录
-        session_dir = os.path.join(user_dir, 'session_' + session_id)
-        os.makedirs(session_dir, exist_ok=True)
         # 返回文件路径
-        return os.path.join(session_dir, filename)
+        return os.path.join(user_dir, filename)
         
     
     def _get_unique_filename(self, original_filename: str) -> str:
@@ -60,14 +57,14 @@ class FileService:
             return FileType.DOCUMENT
         return FileType.OTHER
     
-    async def upload_file(self, file: UploadFile, session_id: str, user_id: int) -> File:
+    async def upload_file(self, file: UploadFile, user_id: int) -> File:
         """上传文件"""
         if not file.filename:
             raise HTTPException(status_code=400, detail="文件名不能为空")
         
         # 生成唯一文件名
         unique_filename = self._get_unique_filename(file.filename)
-        file_path = self._get_file_path(unique_filename, session_id, user_id)
+        file_path = self._get_file_path(unique_filename, user_id)
         
         # 保存文件
         try:
@@ -91,7 +88,6 @@ class FileService:
             file_size=file_size,
             mime_type=mime_type,
             file_type=file_type,  # 明确设置文件类型
-            session_id=session_id,
             user_id=user_id
         )
         

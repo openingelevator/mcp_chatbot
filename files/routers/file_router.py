@@ -16,13 +16,12 @@ router = APIRouter(prefix="/files", tags=["files"])
 @router.post("/upload", response_model=ApiResponse[FileUploadResponse])
 async def upload_file(
     file: UploadFile = File(...),
-    session_id: str = Form(...),
     user_id: str = Form(...),
     session: Session = Depends(get_session)
 ):
     """上传文件"""
     controller = FileController(session)
-    result = await controller.upload_file(file, session_id, user_id)
+    result = await controller.upload_file(file, user_id)
     return ApiResponse.success(data=result, msg="文件上传成功")
 
 

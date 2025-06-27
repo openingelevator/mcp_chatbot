@@ -20,7 +20,6 @@ class FileBase(SQLModel):
     file_size: int  # 文件大小(字节)
     file_type: FileType  # 文件类型
     mime_type: str  # MIME类型
-    session_id: str = Field(index=True)  # 关联的会话ID
     user_id: int = Field(index=True)  # 上传文件的用户ID
     
 

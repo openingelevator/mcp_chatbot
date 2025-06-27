@@ -22,7 +22,6 @@ class FileController:
     async def upload_file(
         self, 
         file: UploadFileType, 
-        session_id: str, 
         user_id: str
     ) -> FileUploadResponse:
         """上传文件"""
@@ -39,7 +38,6 @@ class FileController:
         # 上传文件
         db_file = await self.file_service.upload_file(
             file=file,
-            session_id=session_id,
             user_id=user_id
         )
         
