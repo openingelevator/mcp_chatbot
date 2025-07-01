@@ -36,7 +36,7 @@ class PlanExecuteAgent():
         self.available_tools: ToolCollection = ToolCollection(
             ParticleTool(), 
             PythonExecute(), 
-            Terminate()
+            # Terminate()
         )
         self.connected_servers: Dict[str, str] = {}
         
@@ -152,19 +152,19 @@ class PlanExecuteAgent():
         last_message = state["messages"][-1]
         tool_calls = last_message.additional_kwargs.get("tool_calls")
         decision = "tool" if isinstance(last_message, AIMessage) and tool_calls else "end"
-        if tool_calls:
-            for tool_call in tool_calls:
-                if tool_call["function"]["name"] == "terminate":
-                    logger.info(f"使用 terminate 工具，终止执行")
-                    state["messages"].append(
-                        ToolMessage(
-                            content="success", 
-                            name="terminate",
-                            tool_call_id=tool_call["id"]
-                        )
-                    )
-                    decision = "end"
-                    break
+        # if tool_calls:
+        #     for tool_call in tool_calls:
+        #         if tool_call["function"]["name"] == "terminate":
+        #             logger.info(f"使用 terminate 工具，终止执行")
+        #             state["messages"].append(
+        #                 ToolMessage(
+        #                     content="success", 
+        #                     name="terminate",
+        #                     tool_call_id=tool_call["id"]
+        #                 )
+        #             )
+        #             decision = "end"
+        #             break
         logger.debug(f"状态决策: {decision}, 会话ID: {state['session_id']}, 迭代次数: {state['iterations']}")
         if decision == "tool":
             logger.debug(f"工具调用详情: {last_message.additional_kwargs.get('tool_calls')}")

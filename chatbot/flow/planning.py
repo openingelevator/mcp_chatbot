@@ -182,8 +182,8 @@ class PlanningFlow(BaseFlow):
                 # step_type = step_info.get("type") if step_info else None
                 # executor = self.get_executor(step_type)
                 executor = self.execute_agent
-                logger.debug(f"message_context length: {len(message_context)}")
-                logger.debug(f"message_context: {message_context}")
+                # logger.debug(f"message_context length: {len(message_context)}")
+                # logger.debug(f"message_context: {message_context}")
                     
                 step_result = await self._execute_step(executor, step_info, input_text, message_context)
                 message_context = step_result["messages"]
@@ -198,7 +198,7 @@ class PlanningFlow(BaseFlow):
                 logger.debug(f"完成步骤迭代 {step_count}")
 
             logger.info("PlanningFlow 执行完成")
-            return {"msg_list": self.msg_list}
+            return {"messages": self.msg_list}
         except Exception as e:
             logger.error(f"PlanningFlow 执行错误: {str(e)}", exc_info=True)
             return f"Execution failed: {str(e)}"
