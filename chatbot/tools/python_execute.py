@@ -3,7 +3,7 @@ import sys
 from io import StringIO
 from typing import Dict
 
-from chatbot.tools.base import BaseTool
+from chatbot.tools.base import BaseTool, ToolResult
 
 
 class PythonExecute(BaseTool):
@@ -40,17 +40,8 @@ class PythonExecute(BaseTool):
         self,
         code: str,
         timeout: int = 5,
-    ) -> Dict:
-        """
-        执行提供的Python代码，带有超时限制。
-
-        参数:
-            code (str): 要执行的Python代码。
-            timeout (int): 执行超时时间（秒）。
-
-        返回:
-            Dict: 包含执行输出或错误消息的'output'和'success'状态。
-        """
+    ) -> ToolResult:
+        """执行提供的Python代码，带有超时限制。"""
 
         with multiprocessing.Manager() as manager:
             result = manager.dict({"observation": "", "success": False})
@@ -68,8 +59,5 @@ class PythonExecute(BaseTool):
             if proc.is_alive():
                 proc.terminate()
                 proc.join(1)
-                return {
-                    "observation": f"执行超时，超过{timeout}秒",
-                    "success": False,
-                }
-            return dict(result)
+                return ToolResult(output={"observation": f"执行超时，超过{timeout}秒", "success": False})
+            return ToolResult(output=dict(result))

@@ -4,6 +4,7 @@ from mcp.server.fastmcp import FastMCP
 import xmlrpc
 import xmlrpc.client
 from utils import http_request
+from shapely.geometry import Polygon
 
 # Initialize FastMCP server
 mcp = FastMCP("AI4S")
@@ -211,15 +212,6 @@ async def get_electron_microscope_recognize(img_url: str):
         - is_overlay_occluded: Whether the particle is occluded by overlay.
         - is_scalebar_occluded: Whether the particle is occluded by the scale bar.
         - is_invalid: Whether the particle is invalid.
-        - area: Area of the particle.
-        - perimeter: Perimeter of the particle.
-        - diameter: Equivalent diameter of the particle.
-        - major_axis: Major axis length of the minimum bounding rectangle.
-        - minor_axis: Minor axis length of the minimum bounding rectangle.
-        - aspect_ratio: Aspect ratio (major_axis / minor_axis).
-        - sphericity: Sphericity of the particle.
-        - form_factor_AR: Shape factor A/R.
-        - smoothness: Smoothness of the particle.
     """
     img = await http_request(
         "get",
@@ -234,7 +226,7 @@ async def get_electron_microscope_recognize(img_url: str):
         url,
     ) as proxy:
         bin_img = xmlrpc.client.Binary(img_data)
-        ret = proxy.run_single(bin_img, filename, "model_general", "GPU", True)
+        ret = proxy.run_single(bin_img, filename, "model_general", "GPU", False)
         return ret
 
 
