@@ -22,8 +22,9 @@ Remember to clearly explain your reasoning and actions to the user.
 NEXT_STEP_PROMPT = """Based on the current state and available tools, what should be done next?
 Think step by step about the problem and identify which MCP tool would be most helpful for the current stage.
 When you need to call a tool, first provide a brief explanation in the content field describing why the tool is being called, and then proceed with the tool call.
-If you to stop the interaction at any point, use the `terminate` tool/function call.
-Remember that if {task_description} is completed, you should use the `terminate` tool/function call, don't use any other tools.
+Remember that if {task_description} is completed, 
+you should directly provide the result or summary in the content field,
+and remember don't use and call any other tools even though you have other tools available!
 """
 
 # Additional specialized prompts
