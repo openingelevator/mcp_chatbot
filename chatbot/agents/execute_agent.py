@@ -1,0 +1,320 @@
+from enum import Enum
+from typing import Annotated, Dict, List, TypedDict, Any
+from langchain_core.messages import BaseMessage, AIMessage, ToolMessage, SystemMessage
+from langgraph.graph import StateGraph, END
+from chatbot.tools.mcp import MCPClients, server_configs
+from chatbot.tools.tool_collection import ToolCollection
+from chatbot.tools.python_execute import PythonExecute
+from chatbot.tools.paticle_tool import ParticleTool
+from langchain_openai import AzureChatOpenAI
+from config.settings import settings
+from loguru import logger
+from chatbot.prompt.tool_call import SYSTEM_PROMPT, NEXT_STEP_PROMPT
+import json
+import os
+from chatbot.tools.paticle_tool import POLYGONS_DATA_BASE_PATH
+from chatbot.tools.terminate import Terminate
+
+class AgentState(str, Enum):
+    """Agent execution states"""
+    IDLE = "IDLE"
+    RUNNING = "RUNNING"
+    FINISHED = "FINISHED"
+    ERROR = "ERROR"
+    
+    
+class WorkflowState(TypedDict):
+    messages: Annotated[List[BaseMessage], "对话历史"]
+    iterations: Annotated[int, "迭代次数"]
+    session_id: Annotated[str, "会话ID"]
+    
+class PlanExecuteAgent():
+    def __init__(self):
+        self.MAX_ITERATIONS = 20
+        self.state = AgentState.IDLE
+        self.mcp_clients: MCPClients = MCPClients()
+        self.available_tools: ToolCollection = ToolCollection(
+            ParticleTool(), 
+            PythonExecute(), 
+            Terminate()
+        )
+        self.connected_servers: Dict[str, str] = {}
+        
+        # 初始化 LLM
+        self.llm = AzureChatOpenAI(
+            azure_deployment=settings.llm.gpt['4o']['model'],
+            openai_api_version=settings.llm.gpt['4o']['api_version'],
+            azure_endpoint=settings.llm.gpt['4o']['endpoint'],
+            api_key=settings.llm.gpt['4o']['api_key'],
+            temperature=0.7
+        )
+        self.system_prompt = SYSTEM_PROMPT
+        self.next_step_prompt = NEXT_STEP_PROMPT
+        # 创建图
+        self.workflow = self._create_graph()
+        self.task_description = ""
+        
+    async def initialize(self):
+        """初始化 agent，连接到 MCP 服务器"""
+        logger.info(f"正在初始化 ExecuteAgent...")
+        
+        for server_id, server_config in server_configs.items():
+            try:
+                if server_config.type == "sse":
+                    if server_config.url:
+                        await self.connect_mcp_server(server_config.url, server_id)
+                        logger.info(
+                            f"连接到mcp服务器 {server_id} 使用url {server_config.url}"
+                        )
+                elif server_config.type == "stdio":
+                    if server_config.command:
+                        await self.connect_mcp_server(
+                            server_config.command,
+                            server_id,
+                            use_stdio=True,
+                            stdio_args=server_config.args,
+                        )
+                        logger.info(
+                            f"连接到mcp服务器 {server_id} 使用命令 {server_config.command}"
+                        )
+            except Exception as e:
+                logger.error(f"连接到mcp服务器 {server_id} 失败: {e}")
+
+    
+        # 绑定 MCP 工具到 LLM
+        tool_schema = self.available_tools.to_params()
+        self.llm_with_tools = self.llm.bind_tools(tool_schema)
+        logger.info(f"已绑定 {len(tool_schema)} 个 MCP 工具到 LLM")
+    
+    def get_available_tools(self) -> ToolCollection:
+        return self.available_tools
+    
+    async def connect_mcp_server(
+        self,
+        server_url: str,
+        server_id: str = "",
+        use_stdio: bool = False,
+        stdio_args: List[str] = None,
+    ) -> None:
+        """连接到 MCP 服务器并添加其工具"""
+        if use_stdio:
+            await self.mcp_clients.connect_stdio(
+                server_url, stdio_args or [], server_id
+            )
+            self.connected_servers[server_id or server_url] = server_url
+        else:
+            await self.mcp_clients.connect_sse(server_url, server_id)
+            self.connected_servers[server_id or server_url] = server_url
+
+        new_tools = [
+            tool for tool in self.mcp_clients.tools if tool.server_id == server_id
+        ]
+        self.available_tools.add_tools(*new_tools)
+        
+        
+    def _create_graph(self) -> StateGraph:
+        logger.info("正在创建工作流图...")
+        # 创建图实例
+        workflow = StateGraph(WorkflowState)
+        
+        # 添加节点
+        workflow.add_node("plan_execute", self._plan_execute_node)
+        workflow.add_node("tool_call", self._tool_call_node)
+        logger.debug("已添加 plan_execute 和 tool_call 节点")
+        
+        # 设置条件边
+        workflow.add_conditional_edges(
+            "plan_execute",
+            self._should_use_tool,
+            {
+                "tool": "tool_call",
+                "end": END
+            }
+        )
+        logger.debug("已设置条件边")
+        
+        # 设置边
+        workflow.add_edge("tool_call", "plan_execute")
+        logger.debug("已设置 tool_call 到 plan_execute 的边")
+        
+        # 设置入口节点
+        workflow.set_entry_point("plan_execute")
+        logger.info("工作流图创建完成")
+        return workflow.compile()
+    
+    def _should_use_tool(self, state: WorkflowState) -> str:
+        # 检查是否达到最大迭代次数
+        if state["iterations"] >= self.MAX_ITERATIONS:
+            logger.warning(f"已达到最大迭代次数 {self.MAX_ITERATIONS}，强制结束工具调用循环")
+            self.state = AgentState.FINISHED
+            return "end"
+            
+        last_message = state["messages"][-1]
+        tool_calls = last_message.additional_kwargs.get("tool_calls")
+        decision = "tool" if isinstance(last_message, AIMessage) and tool_calls else "end"
+        if tool_calls:
+            for tool_call in tool_calls:
+                if tool_call["function"]["name"] == "terminate":
+                    logger.info(f"使用 terminate 工具，终止执行")
+                    state["messages"].append(
+                        ToolMessage(
+                            content="success", 
+                            name="terminate",
+                            tool_call_id=tool_call["id"]
+                        )
+                    )
+                    decision = "end"
+                    break
+        logger.debug(f"状态决策: {decision}, 会话ID: {state['session_id']}, 迭代次数: {state['iterations']}")
+        if decision == "tool":
+            logger.debug(f"工具调用详情: {last_message.additional_kwargs.get('tool_calls')}")
+        elif decision == "end":
+            self.state = AgentState.FINISHED
+        return decision
+    
+    async def _plan_execute_node(self, state: WorkflowState) -> WorkflowState:
+        """Agent 节点：调用模型"""
+        messages = state["messages"] + [SystemMessage(content=self.next_step_prompt.format(task_description=self.task_description))]
+        logger.info(f"执行 agent 节点 - 会话ID: {state['session_id']}, 迭代次数: {state['iterations']}")
+        logger.debug(f"当前消息数量: {len(messages)}")
+        # 调用模型
+        try:
+            response = await self.llm_with_tools.ainvoke(messages)
+            logger.info(f"LLM 响应: {response}")
+            logger.debug(f"LLM 响应类型: {type(response).__name__}")
+            
+            # 更新状态
+            new_state = {
+                "messages": messages + [response],
+                "iterations": state["iterations"] + 1,
+                "session_id": state["session_id"]
+            }
+            logger.debug(f"agent 节点完成 - 新迭代次数: {new_state['iterations']}")
+            return new_state
+            
+        except Exception as e:
+            logger.exception(f"LLM 调用失败: {str(e)}")
+            # 如果是因为消息序列不完整导致的错误，返回清理后的状态
+            return {
+                "messages": messages,
+                "iterations": state["iterations"],
+                "session_id": state["session_id"]
+            }
+
+    async def _tool_call_node(self, state: WorkflowState) -> WorkflowState:
+        """工具调用节点：执行MCP或者函数调用"""
+        messages = state["messages"]
+        last_message = messages[-1]
+        logger.info(f"执行工具调用节点 - 会话ID: {state['session_id']}, 迭代次数: {state['iterations']}")
+        
+        if not isinstance(last_message, AIMessage) or not last_message.additional_kwargs.get("tool_calls"):
+            logger.warning("最后一条消息不是 AI 消息或没有工具调用")
+            return {
+                "messages": messages,
+                "iterations": state["iterations"],
+                "session_id": state["session_id"]
+            }
+        
+        # 获取工具调用信息
+        tool_calls = last_message.additional_kwargs["tool_calls"]
+        if not tool_calls:
+            logger.warning("工具调用列表为空")
+            return {
+                "messages": messages,
+                "iterations": state["iterations"],
+                "session_id": state["session_id"]
+            }
+        
+        # 处理所有工具调用
+        new_messages = messages.copy()
+        tool_responses = []  # 收集所有工具响应
+        
+        for tool_call in tool_calls:
+            tool_name = tool_call["function"]["name"]
+            tool_args = json.loads(tool_call["function"]["arguments"])
+            tool_id = tool_call["id"]
+            
+            logger.info(f"准备调用 MCP 工具: {tool_name} (ID: {tool_id})")
+            logger.debug(f"工具参数: {tool_args}")
+            
+            try:
+                # 执行 MCP 工具调用
+                tool_result = await self.available_tools.execute(name=tool_name, tool_input=tool_args)
+                logger.info(f"MCP 工具 {tool_name} 调用成功")
+                # logger.debug(f"工具输出: {tool_result}")
+                
+                if tool_name == "mcp_AI4S_get_electron_microscope_recognize":
+                    tool_output_json = json.loads(tool_result.output)
+                    tool_output_file_name = f"{tool_id}.json"
+                    with open(os.path.join(POLYGONS_DATA_BASE_PATH, tool_output_file_name), "w") as f:
+                        json.dump(tool_output_json, f, indent=2, ensure_ascii=False)
+                    tool_output_json["polygons_data_file"] = tool_output_file_name
+                    tool_result.output = tool_output_json
+                    # logger.debug(f"工具输出: {tool_result.output}")
+                
+                # 创建工具响应消息
+                tool_message = ToolMessage(
+                    content=str(tool_result.output),
+                    name=tool_name,
+                    tool_call_id=tool_id
+                )
+                
+                tool_responses.append(tool_message)
+                
+            except Exception as e:
+                logger.exception(f"MCP 工具 {tool_name} 调用失败: {str(e)}")
+                error_message = ToolMessage(
+                    content=f"工具执行错误: {str(e)}",
+                    name=tool_name,
+                    tool_call_id=tool_id
+                )
+                tool_responses.append(error_message)
+        
+        # 确保所有工具调用都有响应
+        if len(tool_responses) != len(tool_calls):
+            logger.error(f"工具响应数量 ({len(tool_responses)}) 与工具调用数量 ({len(tool_calls)}) 不匹配")
+            return {
+                "messages": messages,
+                "iterations": state["iterations"],
+                "session_id": state["session_id"]
+            }
+        
+        # 按顺序添加所有工具响应
+        new_messages.extend(tool_responses)
+        # logger.info(f"MCP 调用节点完成 - 新消息: {new_messages}")
+        new_state = {
+            "messages": new_messages,
+            "iterations": state["iterations"],
+            "session_id": state["session_id"]
+        }
+        logger.debug(f"MCP 调用节点完成 - 迭代次数: {new_state['iterations']}")
+        return new_state    
+
+    async def run(self, initial_state: WorkflowState, task_description: str) -> Dict[str, Any]:
+        self.task_description = task_description
+        self.state = AgentState.RUNNING
+        session_id = initial_state['session_id']
+        logger.info(f"开始新的会话 - 会话ID: {session_id}")
+        if len(initial_state["messages"]) > 0 and initial_state["messages"][0].content != self.system_prompt:
+            initial_state["messages"] = [SystemMessage(content=self.system_prompt)] + initial_state["messages"]
+        # logger.info(f"初始状态: {initial_state}")
+        try:
+            # 运行图
+            logger.info("开始执行工作流图")
+            final_state = await self.workflow.ainvoke(initial_state)
+            logger.info(f"工作流执行完成 - 总迭代次数: {final_state['iterations']}")            
+            logger.info(f"会话 {session_id} 完成")
+            return {
+                "session_id": session_id,
+                "iterations": final_state["iterations"],
+                "messages": final_state["messages"]
+            }
+            
+        except Exception as e:
+            logger.exception(f"会话 {session_id} 执行出错: {str(e)}")
+            error_msg = f"发生错误: {str(e)}"
+            return {
+                "session_id": session_id,
+                "iterations": 0,
+                "messages": initial_state["messages"]
+            }

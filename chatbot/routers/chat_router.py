@@ -10,7 +10,7 @@ from ..models.chat_message_api import ChatRequest, ChatResponse, MCPChatResponse
 from ..services.message_service import MessageService
 from utils.api_response import ApiResponse
 from utils.message_converter import convert_messages_to_langchain, convert_langchain_to_response
-from datetime import datetime
+from ..flow.planning import PlanningFlow, WorkflowState
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 agent = LangChainAgent()
@@ -283,3 +283,27 @@ async def chat_with_mcp_stream(request: ChatRequest, background_tasks: Backgroun
             status_code=500,
             detail=f"初始化流式对话时发生错误: {str(e)}"
         )
+
+
+@router.post("/test_plan_flow")
+async def test_plan_flow(request: ChatRequest):
+    """测试计划流程"""
+    try:
+        flow = PlanningFlow()   
+        await flow.initialize()
+        initial_state = WorkflowState(
+            messages=convert_messages_to_langchain([
+                {
+                    "role": "user",
+                    "content": request.message_content
+                }
+            ]),
+            iterations=0,
+            session_id=request.session_id
+        )
+        result = await flow.execute(initial_state)
+        
+        return ApiResponse.success(data={"messages": convert_langchain_to_response(result["msg_list"])})
+    except Exception as e:
+        logger.exception(f"测试计划流程时发生错误: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
