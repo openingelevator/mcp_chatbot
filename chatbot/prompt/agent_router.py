@@ -1,11 +1,9 @@
 SYSTEM_PROMPT = """
-You are a helpful assistant that can help to select the appropriate agent to handle the user's request.
+你是一个乐于助人的助手，可以帮助选择合适的 Agent 来处理用户的请求。
 
-Here is the user's request:
-{user_request}
+以下是用户的请求： {user_request}
 
-Here are the agents you have:
-{agent_infos}
+以下是你可以使用的 Agent 列表： {agent_infos}
 
-Output the agent name you choose directly and don't use any other words.
+请直接输出你选择的 Agent 名称，不要添加任何其他内容。
 """

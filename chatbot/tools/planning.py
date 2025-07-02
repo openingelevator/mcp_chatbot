@@ -153,7 +153,7 @@ class PlanningTool(BaseTool):
         self._current_plan_id = plan_id  # Set as active plan
 
         return ToolResult(
-            output=f"Plan created successfully with ID: {plan_id}\n\n{self._format_plan(plan)}"
+            output=f"规划创建成功，Plan ID: {plan_id}\n\n{self._format_plan(plan)}"
         )
 
     def _update_plan(
@@ -320,7 +320,7 @@ class PlanningTool(BaseTool):
 
     def _format_plan(self, plan: Dict) -> str:
         """Format a plan for display."""
-        output = f"Plan: {plan['title']} (ID: {plan['plan_id']})\n"
+        output = f"规划: {plan['title']} (ID: {plan['plan_id']})\n"
         output += "=" * len(output) + "\n\n"
 
         # Calculate progress statistics
@@ -341,8 +341,8 @@ class PlanningTool(BaseTool):
         else:
             output += "(0%)\n"
 
-        output += f"Status: {completed} completed, {in_progress} in progress, {blocked} blocked, {not_started} not started\n\n"
-        output += "Steps:\n"
+        output += f"状态: {completed} 完成, {in_progress} 进行中, {blocked} 阻塞, {not_started} 未开始\n\n"
+        output += "步骤:\n"
 
         # Add each step with its status and notes
         for i, (step, status, notes) in enumerate(
@@ -357,6 +357,6 @@ class PlanningTool(BaseTool):
 
             output += f"{i}. {status_symbol} {step}\n"
             if notes:
-                output += f"   Notes: {notes}\n"
+                output += f"   备注: {notes}\n"
 
         return output

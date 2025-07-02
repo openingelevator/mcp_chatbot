@@ -208,9 +208,9 @@ class PlanningFlow(BaseFlow):
         logger.info(f"创建初始计划，ID: {self.active_plan_id}")
         
         system_message_content = [
-            "You are a planning assistant. Create a concise, actionable plan with clear steps. "
-            "Focus on key milestones rather than detailed sub-steps. "
-            "Optimize for clarity and efficiency."
+            "你是一个规划助手。请创建一个简洁、可操作的计划，并包含明确的步骤。",
+            "请专注于关键里程碑，而不是详细的子步骤。",
+            "请优化清晰度和效率。"
         ]
         system_message_content = "\n".join(system_message_content)
         # agents_description = []
@@ -235,7 +235,7 @@ class PlanningFlow(BaseFlow):
 
         # Create a user message with the request
         user_message = HumanMessage(content=
-            f"Create a reasonable plan with clear steps to accomplish the task: {request}"
+            f"使用中文创建一个合理的计划，并包含明确的步骤来完成任务: {request}"
         )
 
         messages = message_context +[system_message, user_message] 
@@ -362,16 +362,16 @@ class PlanningFlow(BaseFlow):
 
         # Create a prompt for the agent to execute the current step
         step_prompt = f"""
-        USER REQUEST:
+        用户请求:
         {request}
         
-        CURRENT PLAN STATUS:
+        当前计划状态:
         {plan_status}
 
-        YOUR CURRENT TASK:
-        You are now working on step {self.current_step_index}: "{step_text}"
+        你的当前任务:
+        你正在执行步骤 {self.current_step_index}: "{step_text}"
 
-        Please only execute this current step using the appropriate tools. When you're done, provide a summary of what you accomplished.
+        请使用适当的工具执行当前步骤。当你完成时，提供你完成的总结。
         """
 
         # Use agent.run() to execute the step
@@ -380,6 +380,8 @@ class PlanningFlow(BaseFlow):
             step_result = await executor.run(WorkflowState(messages=messages, session_id=self.active_plan_id, iterations=0), step_text)
             # Mark the step as completed after successful execution
             await self._mark_step_completed()
+            if executor.state == AgentState.FINISHED:
+                executor.state = AgentState.IDLE
 
             return step_result
         except Exception as e:
@@ -497,11 +499,11 @@ class PlanningFlow(BaseFlow):
         # Create a summary using the flow's LLM directly
         try:
             system_message = SystemMessage(
-                "You are a planning assistant. Your task is to summarize the completed plan."
+                "你是一个规划助手。你的任务是总结完成的计划。"
             )
 
             user_message = HumanMessage(
-                f"The plan has been completed. Here is the final plan status:\n\n{plan_text}\n\nPlease provide a summary of what was accomplished and any final thoughts."
+                f"计划已经完成。以下是最终计划状态:\n\n{plan_text}\n\n请提供你完成的总结和任何最终的思考。"
             )
 
             response = await self.llm.ainvoke([system_message, user_message])
@@ -514,11 +516,11 @@ class PlanningFlow(BaseFlow):
             try:
                 agent = self.primary_agent
                 summary_prompt = f"""
-                The plan has been completed. Here is the final plan status:
+                计划已经完成。以下是最终计划状态:
 
                 {plan_text}
 
-                Please provide a summary of what was accomplished and any final thoughts.
+                请提供你完成的总结和任何最终的思考。
                 """
                 summary = await agent.run(summary_prompt)
                 self.msg_list.append(AIMessage(content=summary))
