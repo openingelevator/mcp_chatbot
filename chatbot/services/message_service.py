@@ -188,7 +188,8 @@ class MessageService:
                         formatted_turn["content"].append({
                             "type": "text",
                             "text": msg["content"],
-                            "created_at": msg["created_at"]
+                            "created_at": msg["created_at"],
+                            "attachments": msg.get("attachments", [])
                         })
                     elif msg["role"] == "assistant":
                         if msg['content'] != "":
