@@ -1,5 +1,5 @@
 from enum import Enum
-from typing import Annotated, Dict, List, TypedDict, Any
+from typing import Annotated, Dict, List, TypedDict, Any, AsyncGenerator
 from langchain_core.messages import BaseMessage, AIMessage, ToolMessage, SystemMessage
 from langgraph.graph import StateGraph, END
 from chatbot.tools.mcp import MCPClients, server_configs
@@ -13,7 +13,8 @@ from chatbot.prompt.tool_call import SYSTEM_PROMPT, NEXT_STEP_PROMPT
 import json
 import os
 from chatbot.tools.paticle_tool import POLYGONS_DATA_BASE_PATH
-from chatbot.tools.terminate import Terminate
+from chatbot.agents.stream_event import StreamEvent, StreamEventType, ContentType
+from datetime import datetime
 
 class AgentState(str, Enum):
     """Agent execution states"""
@@ -46,13 +47,15 @@ class PlanExecuteAgent():
             openai_api_version=settings.llm.gpt['4o']['api_version'],
             azure_endpoint=settings.llm.gpt['4o']['endpoint'],
             api_key=settings.llm.gpt['4o']['api_key'],
-            temperature=0.7
+            temperature=0.3,
+            streaming=True
         )
         self.system_prompt = SYSTEM_PROMPT
         self.next_step_prompt = NEXT_STEP_PROMPT
         # 创建图
         self.workflow = self._create_graph()
         self.task_description = ""
+        self.graph_state = None
         
     async def initialize(self):
         """初始化 agent，连接到 MCP 服务器"""
@@ -142,6 +145,12 @@ class PlanExecuteAgent():
         logger.info("工作流图创建完成")
         return workflow.compile()
     
+    def get_graph_state(self):
+        return self.graph_state
+    
+    def set_graph_state(self, state: WorkflowState):
+        self.graph_state = state
+    
     def _should_use_tool(self, state: WorkflowState) -> str:
         # 检查是否达到最大迭代次数
         if state["iterations"] >= self.MAX_ITERATIONS:
@@ -152,19 +161,6 @@ class PlanExecuteAgent():
         last_message = state["messages"][-1]
         tool_calls = last_message.additional_kwargs.get("tool_calls")
         decision = "tool" if isinstance(last_message, AIMessage) and tool_calls else "end"
-        # if tool_calls:
-        #     for tool_call in tool_calls:
-        #         if tool_call["function"]["name"] == "terminate":
-        #             logger.info(f"使用 terminate 工具，终止执行")
-        #             state["messages"].append(
-        #                 ToolMessage(
-        #                     content="success", 
-        #                     name="terminate",
-        #                     tool_call_id=tool_call["id"]
-        #                 )
-        #             )
-        #             decision = "end"
-        #             break
         logger.debug(f"状态决策: {decision}, 会话ID: {state['session_id']}, 迭代次数: {state['iterations']}")
         if decision == "tool":
             logger.debug(f"工具调用详情: {last_message.additional_kwargs.get('tool_calls')}")
@@ -172,17 +168,68 @@ class PlanExecuteAgent():
             self.state = AgentState.FINISHED
         return decision
     
-    async def _plan_execute_node(self, state: WorkflowState) -> WorkflowState:
+    async def _plan_execute_node(self, state: WorkflowState) -> AsyncGenerator[WorkflowState, None]:
         """Agent 节点：调用模型"""
         messages = state["messages"] + [SystemMessage(content=self.next_step_prompt.format(task_description=self.task_description))]
         logger.info(f"执行 agent 节点 - 会话ID: {state['session_id']}, 迭代次数: {state['iterations']}")
         logger.debug(f"当前消息数量: {len(messages)}")
+        yield StreamEvent(
+                    type=StreamEventType.CONTENT_BLOCK_START,
+                    data={"index": state["iterations"], "content_type": ContentType.CONTENT},
+                    session_id=state["session_id"],
+                    timestamp=datetime.now().isoformat()
+            )
         # 调用模型
         try:
-            response = await self.llm_with_tools.ainvoke(messages)
+            # 使用正确的方式收集流式输出
+            response_content = ''
+            tool_calls = {}
+    
+            async for chunk in self.llm_with_tools.astream(messages):
+                # 处理文本内容
+                if hasattr(chunk, 'content') and chunk.content:
+                    response_content += chunk.content
+                    yield StreamEvent(
+                        type=StreamEventType.CONTENT_BLOCK_DELTA,
+                        data={"index": state["iterations"], 
+                              "content_type": ContentType.TEXT_DELTA, 
+                              "content": chunk.content},
+                        session_id=state["session_id"],
+                        timestamp=datetime.now().isoformat()
+                    )
+                    
+                if hasattr(chunk, 'additional_kwargs') and chunk.additional_kwargs:
+                    if 'tool_calls' in chunk.additional_kwargs:
+                        for tool_call in chunk.additional_kwargs['tool_calls']:
+                            idx = tool_call["index"]
+                            yield StreamEvent(
+                                type=StreamEventType.CONTENT_BLOCK_DELTA,
+                                data={"index": state["iterations"], 
+                                      "content_type": ContentType.INPUT_JSON_DELTA, 
+                                      "tool_name": tool_call["function"]["name"],
+                                      "tool_id": tool_call["id"],
+                                      "input_json": tool_call["function"]["arguments"]},
+                                session_id=state["session_id"],
+                                timestamp=datetime.now().isoformat()
+                            ) 
+                            if idx not in tool_calls:
+                                tool_calls[idx] = tool_call
+                            else:
+                                tool_calls[idx]['function']['arguments'] += tool_call['function']['arguments']
+            
+            tool_calls = [tool_call for tool_call in tool_calls.values() if tool_call['id'] is not None]
+            if len(tool_calls) > 0:
+                response = AIMessage(content=response_content, additional_kwargs={"tool_calls": tool_calls})
+            else:
+                response = AIMessage(content=response_content)
             logger.info(f"LLM 响应: {response}")
             logger.debug(f"LLM 响应类型: {type(response).__name__}")
-            
+            yield StreamEvent(
+                    type=StreamEventType.CONTENT_BLOCK_STOP,
+                    data={"index": state["iterations"], "content_type": ContentType.CONTENT},
+                    session_id=state["session_id"],
+                    timestamp=datetime.now().isoformat()
+                )
             # 更新状态
             new_state = {
                 "messages": messages + [response],
@@ -190,26 +237,33 @@ class PlanExecuteAgent():
                 "session_id": state["session_id"]
             }
             logger.debug(f"agent 节点完成 - 新迭代次数: {new_state['iterations']}")
-            return new_state
+            self.set_graph_state(new_state)
+            yield new_state
             
         except Exception as e:
             logger.exception(f"LLM 调用失败: {str(e)}")
             # 如果是因为消息序列不完整导致的错误，返回清理后的状态
-            return {
+            yield {
                 "messages": messages,
                 "iterations": state["iterations"],
                 "session_id": state["session_id"]
             }
 
-    async def _tool_call_node(self, state: WorkflowState) -> WorkflowState:
+    async def _tool_call_node(self, state: WorkflowState) -> AsyncGenerator[WorkflowState, None]:
         """工具调用节点：执行MCP或者函数调用"""
         messages = state["messages"]
         last_message = messages[-1]
         logger.info(f"执行工具调用节点 - 会话ID: {state['session_id']}, 迭代次数: {state['iterations']}")
+        yield StreamEvent(
+                type=StreamEventType.TOOL_START,
+                data={"index": state["iterations"], "content_type": ContentType.TOOL},
+                session_id=state["session_id"],
+                timestamp=datetime.now().isoformat()
+            )
         
         if not isinstance(last_message, AIMessage) or not last_message.additional_kwargs.get("tool_calls"):
             logger.warning("最后一条消息不是 AI 消息或没有工具调用")
-            return {
+            yield {
                 "messages": messages,
                 "iterations": state["iterations"],
                 "session_id": state["session_id"]
@@ -219,7 +273,7 @@ class PlanExecuteAgent():
         tool_calls = last_message.additional_kwargs["tool_calls"]
         if not tool_calls:
             logger.warning("工具调用列表为空")
-            return {
+            yield {
                 "messages": messages,
                 "iterations": state["iterations"],
                 "session_id": state["session_id"]
@@ -270,10 +324,24 @@ class PlanExecuteAgent():
                 )
                 tool_responses.append(error_message)
         
+        for tool_response in tool_responses:
+            yield StreamEvent(
+                type=StreamEventType.TOOL_RESULT,
+                data={"index": state["iterations"], 
+                      "content_type": ContentType.TOOL_CALL, 
+                      "tool_result":  {
+                            'content': tool_response.content,
+                            'name': tool_response.name,
+                            'tool_call_id': tool_response.tool_call_id
+                        }},
+                session_id=state["session_id"],
+                timestamp=datetime.now().isoformat()
+            )
+        
         # 确保所有工具调用都有响应
         if len(tool_responses) != len(tool_calls):
             logger.error(f"工具响应数量 ({len(tool_responses)}) 与工具调用数量 ({len(tool_calls)}) 不匹配")
-            return {
+            yield {
                 "messages": messages,
                 "iterations": state["iterations"],
                 "session_id": state["session_id"]
@@ -282,17 +350,32 @@ class PlanExecuteAgent():
         # 按顺序添加所有工具响应
         new_messages.extend(tool_responses)
         # logger.info(f"MCP 调用节点完成 - 新消息: {new_messages}")
+        yield StreamEvent(
+                type=StreamEventType.TOOL_END,
+                data={"index": state["iterations"], "content_type": ContentType.TOOL},
+                session_id=state["session_id"],
+                timestamp=datetime.now().isoformat()
+            )
         new_state = {
             "messages": new_messages,
-            "iterations": state["iterations"],
+            "iterations": state["iterations"] + 1,
             "session_id": state["session_id"]
         }
         logger.debug(f"MCP 调用节点完成 - 迭代次数: {new_state['iterations']}")
-        return new_state    
+        self.set_graph_state(new_state)
+        yield new_state
 
-    async def run(self, initial_state: WorkflowState, task_description: str) -> Dict[str, Any]:
+    async def run(self, initial_state: WorkflowState, 
+                  task_description: str) -> AsyncGenerator[StreamEvent, None]:
         self.task_description = task_description
         self.state = AgentState.RUNNING
+        yield StreamEvent(
+                type=StreamEventType.STEP_START,
+                data={"content_type": ContentType.STEP, "content":self.task_description},
+                session_id=initial_state["session_id"],
+                timestamp=datetime.now().isoformat()
+            )
+        
         session_id = initial_state['session_id']
         logger.info(f"开始新的会话 - 会话ID: {session_id}")
         if len(initial_state["messages"]) > 0 and initial_state["messages"][0].content != self.system_prompt:
@@ -301,20 +384,36 @@ class PlanExecuteAgent():
         try:
             # 运行图
             logger.info("开始执行工作流图")
-            final_state = await self.workflow.ainvoke(initial_state)
-            logger.info(f"工作流执行完成 - 总迭代次数: {final_state['iterations']}")            
+            async for event in self.workflow.astream_events(
+                initial_state, 
+                version="v1", 
+            ):
+                # 处理不同类型的事件
+                node_type = event.get("event") 
+                if node_type == "on_chain_stream":
+                    chunk = event['data']['chunk']
+                    message_type = chunk.get('type', '')
+                    if message_type != '':
+                        yield chunk
+            
+            logger.info(f"工作流执行完成 - 总迭代次数: {self.graph_state.get('iterations', 0)}")            
             logger.info(f"会话 {session_id} 完成")
-            return {
-                "session_id": session_id,
-                "iterations": final_state["iterations"],
-                "messages": final_state["messages"]
-            }
+            
+            yield StreamEvent(
+                    type=StreamEventType.STEP_END,
+                    data={"content_type": ContentType.STEP},
+                    session_id=initial_state["session_id"],
+                    timestamp=datetime.now().isoformat()
+            )
             
         except Exception as e:
             logger.exception(f"会话 {session_id} 执行出错: {str(e)}")
-            error_msg = f"发生错误: {str(e)}"
-            return {
-                "session_id": session_id,
-                "iterations": 0,
-                "messages": initial_state["messages"]
-            }
+            yield StreamEvent(
+                type=StreamEventType.ERROR,
+                data={
+                    "content_type": ContentType.CONTENT,
+                    "error": str(e)
+                },
+                session_id=session_id,
+                timestamp=datetime.now().isoformat()
+            )

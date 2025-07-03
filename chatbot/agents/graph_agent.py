@@ -209,14 +209,14 @@ class GraphAgent:
             
             try:
                 # 执行 MCP 工具调用
-                tool_output = await self.available_tools.execute(name=tool_name, tool_input=tool_args)
+                tool_result = await self.available_tools.execute(name=tool_name, tool_input=tool_args)
                 logger.info(f"MCP 工具 {tool_name} 调用成功")
-                logger.debug(f"工具输出: {tool_output}")
+                logger.debug(f"工具输出: {tool_result.output}")
                 
 
                 # 创建工具响应消息
                 tool_message = ToolMessage(
-                    content=str(tool_output),
+                    content=str(tool_result.output),
                     name=tool_name,
                     tool_call_id=tool_id
                 )
@@ -246,7 +246,7 @@ class GraphAgent:
         logger.info(f"MCP 调用节点完成 - 新消息: {new_messages}")
         new_state = {
             "messages": new_messages,
-            "iterations": state["iterations"],
+            "iterations": state["iterations"] + 1,
             "session_id": state["session_id"]
         }
         logger.debug(f"MCP 调用节点完成 - 迭代次数: {new_state['iterations']}")

@@ -1,12 +1,7 @@
-from typing import Dict, List, Any, TypedDict, Annotated, AsyncGenerator
-from enum import Enum
+from typing import Dict, List, TypedDict, Annotated, AsyncGenerator
 from datetime import datetime
 from langgraph.graph import StateGraph, END
-from langchain_core.prompts import ChatPromptTemplate
-from langchain_core.messages import SystemMessage
-from langchain_core.messages import (
-    AIMessage, BaseMessage, ToolMessage
-)
+from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_openai import AzureChatOpenAI
 import json
 from loguru import logger
@@ -15,43 +10,7 @@ from config.settings import settings
 from chatbot.tools.mcp import MCPClients, server_configs
 from chatbot.tools.python_execute import PythonExecute
 from chatbot.tools.tool_collection import ToolCollection
-
-# 定义流式事件类型
-class StreamEventType(str, Enum):
-    # 会话事件
-    START = "start"
-    COMPLETE = "complete"
-    ERROR = "error"
-    
-    # 内容块事件
-    CONTENT_BLOCK_START = "content_block_start"
-    CONTENT_BLOCK_DELTA = "content_block_delta"
-    CONTENT_BLOCK_STOP = "content_block_stop"
-    
-    # 工具事件
-    TOOL_START = "tool_start"
-    TOOL_RESULT = "tool_result"
-    TOOL_END = "tool_stop"
-    TOOL_ERROR = "tool_error"
-    
-    # 消息持久化
-    MESSAGE_PERSIST = "message_persist"
-
-# 内容类型
-class ContentType(str, Enum):
-    CONTENT = "content"  # LLM生成的文本内容
-    TOOL = "tool"  # MCP工具调用及结果
-    
-    TOOL_CALL = "tool_call"  # MCP工具调用及结果
-    TEXT_DELTA = "text_delta"
-    INPUT_JSON_DELTA = "input_json_delta"
-
-# 定义流式事件数据结构
-class StreamEvent(TypedDict):
-    type: StreamEventType  # 事件类型
-    data: Dict[str, Any]  # 数据，包含content_type字段
-    session_id: str
-    timestamp: str
+from chatbot.agents.stream_event import StreamEvent, StreamEventType, ContentType
 
 # 定义状态类型
 class AgentState(TypedDict):
@@ -228,7 +187,9 @@ class StreamGraphAgent:
                     "type": ContentType.INPUT_JSON_DELTA,
                     "input_json": tool_calls,
                 }
-            response = AIMessage(content=response_content, additional_kwargs={"tool_calls": tool_calls})
+                response = AIMessage(content=response_content, additional_kwargs={"tool_calls": tool_calls})
+            else:
+                response = AIMessage(content=response_content)
             
             logger.info(f"LLM 响应: {response}")
             logger.debug(f"LLM 响应类型: {type(response).__name__}")
@@ -283,13 +244,13 @@ class StreamGraphAgent:
             
             try:
                 # 执行 MCP 工具调用
-                tool_output = await self.available_tools.execute(name=tool_name, tool_input=tool_args)
+                tool_result = await self.available_tools.execute(name=tool_name, tool_input=tool_args)
                 logger.info(f"MCP 工具 {tool_name} 调用成功")
-                logger.debug(f"工具输出: {tool_output}")
+                logger.debug(f"工具输出: {tool_result.output}")
                 
                 # 创建工具响应消息
                 tool_message = ToolMessage(
-                    content=str(tool_output),
+                    content=str(tool_result.output),
                     name=tool_name,
                     tool_call_id=tool_id
                 )

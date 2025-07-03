@@ -10,8 +10,8 @@ from ..models.chat_message_api import ChatRequest, ChatResponse, MCPChatResponse
 from ..services.message_service import MessageService
 from utils.api_response import ApiResponse
 from utils.message_converter import convert_messages_to_langchain, convert_langchain_to_response
-from ..flow.planning import PlanningFlow, WorkflowState
-from ..agents.agent_router import AgentRouter
+from ..agents.execute_agent import PlanExecuteAgent, WorkflowState
+from ..flow.planning import PlanningFlow
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 agent = LangChainAgent()
@@ -286,14 +286,70 @@ async def chat_with_mcp_stream(request: ChatRequest, background_tasks: Backgroun
         )
 
 
-@router.post("/test_plan_flow")
-async def test_plan_flow(request: ChatRequest):
-    """测试计划流程"""
-    try:
-        agent_router = AgentRouter()
-        await agent_router.initialize()
-        result = await agent_router.process_query(request.message_content, request.session_id)
-        return ApiResponse.success(data={"messages": convert_langchain_to_response(result["messages"])})
+
+@router.post("/plan_flow")
+async def plan_flow(request: ChatRequest, background_tasks: BackgroundTasks):
+    """测试执行流程"""
+    session_id = request.session_id
+    
+    try:             
+        # 获取 StreamGraphAgent 实例
+        agent = PlanningFlow()
+        await agent.initialize()
+        
+        # 准备初始状态
+        logger.info(f"开始处理会话 {session_id} 的流式请求")
+        
+        user_query = {
+                "role": "user",
+                "content": request.message_content
+        }
+        if request.attachments:
+            user_query["attachments"] = request.attachments
+        messages = convert_messages_to_langchain([user_query])
+        logger.info(f"messages: {messages}")
+        initial_state = WorkflowState(
+            messages=messages,
+            iterations=0,
+            session_id=session_id
+        )
+        async def generate():
+            try:
+                # 流式运行agent
+                async for event in agent.execute(initial_state):
+                    # 将事件转换为JSON字符串
+                    event_json = json.dumps(
+                        event,
+                        ensure_ascii=False
+                    )
+                    yield f"data: {event_json}\n\n"
+                    
+                        
+            except Exception as e:
+                logger.exception(f"流式处理过程中发生错误: {str(e)}")
+                error_event = json.dumps(
+                    {
+                        "type": "error",
+                        "data": str(e)
+                    },
+                    ensure_ascii=False
+                )
+                yield f"data: {error_event}\n\n"
+                
+        
+        return StreamingResponse(
+            generate(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no"
+            }
+        )
     except Exception as e:
-        logger.exception(f"测试计划流程时发生错误: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.exception(f"初始化流式对话时发生错误: {str(e)}")
+        
+        raise HTTPException(
+            status_code=500,
+            detail=f"初始化流式对话时发生错误: {str(e)}"
+        )

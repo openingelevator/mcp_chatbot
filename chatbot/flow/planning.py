@@ -1,7 +1,8 @@
 import json
+from datetime import datetime
 import time
 from enum import Enum
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Union, AsyncGenerator
 
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage, AIMessage, BaseMessage
 
@@ -12,6 +13,8 @@ from langchain_openai import AzureChatOpenAI
 from config.settings import settings
 from chatbot.agents.execute_agent import PlanExecuteAgent, WorkflowState
 from chatbot.agents.execute_agent import AgentState
+from chatbot.agents.stream_event import StreamEvent, StreamEventType, ContentType
+from utils.message_converter import convert_langchain_to_response
 
 
 class PlanStepStatus(str, Enum):
@@ -87,7 +90,7 @@ class PlanningFlow(BaseFlow):
             openai_api_version=settings.llm.gpt['4o']['api_version'],
             azure_endpoint=settings.llm.gpt['4o']['endpoint'],
             api_key=settings.llm.gpt['4o']['api_key'],
-            temperature=0.7,
+            temperature=0.3,
             streaming=True
         )
         self.planning_tool = planning_tool
@@ -131,9 +134,15 @@ class PlanningFlow(BaseFlow):
         # Fallback to primary agent
         return self.primary_agent
 
-    async def execute(self, initial_state: WorkflowState) -> Dict[str, Any]:
+    async def execute(self, initial_state: WorkflowState) -> AsyncGenerator[StreamEvent, None]:
         """Execute the planning flow with agents."""
         logger.info("开始执行 PlanningFlow")
+        yield StreamEvent(
+            type=StreamEventType.START,
+            data={"content_type": ContentType.CONTENT},
+            session_id=initial_state["session_id"],
+            timestamp=datetime.now().isoformat()
+        )
         self.msg_list.extend(initial_state["messages"])
         last_message = initial_state["messages"][-1]
         input_text = ""
@@ -145,6 +154,7 @@ class PlanningFlow(BaseFlow):
         
         message_context = initial_state["messages"]
         message_context = message_context[:-1] if len(message_context) > 1 else []
+        self.execute_agent.set_graph_state(initial_state)
         try:
             if not self.primary_agent:
                 raise ValueError("No primary agent available")
@@ -152,42 +162,64 @@ class PlanningFlow(BaseFlow):
             # Create initial plan if input provided
             if input_text:
                 logger.info("创建初始计划")
+                yield StreamEvent(
+                    type=StreamEventType.CONTENT_BLOCK_START,
+                    data={"content_type": ContentType.PLAN, "content": "开始创建初始计划"},
+                    session_id=initial_state["session_id"],
+                    timestamp=datetime.now().isoformat()
+                )
                 await self._create_initial_plan(input_text, message_context)
-
+                plan_text = await self._get_plan_text()
+                yield StreamEvent(
+                    type=StreamEventType.CONTENT_BLOCK_DELTA,
+                    data={"content_type": ContentType.PLAN_CREATE, "content":plan_text},
+                    session_id=initial_state["session_id"],
+                    timestamp=datetime.now().isoformat()
+                )
                 # Verify plan was created successfully
                 if self.active_plan_id not in self.planning_tool.plans:
                     logger.error(
                         f"计划创建失败。计划ID {self.active_plan_id} 未在规划工具中找到。"
                     )
-                    return f"Failed to create plan for: {input_text}"
+                    yield StreamEvent(
+                        type=StreamEventType.ERROR,
+                        data={"content_type": ContentType.CONTENT, "error": f"Failed to create plan for: {input_text}"},
+                        session_id=initial_state["session_id"],
+                        timestamp=datetime.now().isoformat()
+                    )
+                    return
+                yield StreamEvent(
+                    type=StreamEventType.CONTENT_BLOCK_STOP,
+                    data={"content_type": ContentType.PLAN, "content": "成功创建初始计划"},
+                    session_id=initial_state["session_id"],
+                    timestamp=datetime.now().isoformat()
+                )
                 logger.info(f"成功创建计划: {self.active_plan_id}")
 
-            result = ""
             step_count = 0
+            step_index = 0
             logger.info("开始执行计划步骤")
             while True:
                 # Get current step to execute
                 logger.debug(f"获取当前步骤信息 (迭代 {step_count})")
                 self.current_step_index, step_info = await self._get_current_step_info()
-
-                # Exit if no more steps or plan completed
                 if self.current_step_index is None:
                     logger.info("没有更多步骤或计划已完成，结束执行")
                     self.msg_list.extend(message_context)
-                    # result += await self._finalize_plan()
                     break
-
-                logger.info(f"执行步骤 {self.current_step_index}: {step_info.get('text', 'Unknown step')}")
-                # Execute current step with appropriate agent
-                # step_type = step_info.get("type") if step_info else None
-                # executor = self.get_executor(step_type)
-                executor = self.execute_agent
-                # logger.debug(f"message_context length: {len(message_context)}")
-                # logger.debug(f"message_context: {message_context}")
-                    
-                step_result = await self._execute_step(executor, step_info, input_text, message_context)
-                message_context = step_result["messages"]
                 
+                logger.info(f"执行步骤 {self.current_step_index}: {step_info.get('text', 'Unknown step')}")
+                executor = self.execute_agent
+
+                async for event in self._execute_step(executor, 
+                                                       step_info, 
+                                                       input_text, 
+                                                       message_context, 
+                                                       step_index, 
+                                                       initial_state["session_id"]):
+                    yield event
+                message_context = executor.get_graph_state()["messages"]
+                step_index = executor.get_graph_state()["iterations"] 
                 # Check if agent wants to terminate
                 # if hasattr(executor, "state") and executor.state == AgentState.FINISHED:
                 #     logger.info(f"执行器状态为 FINISHED，终止执行")
@@ -196,12 +228,22 @@ class PlanningFlow(BaseFlow):
                 
                 step_count += 1
                 logger.debug(f"完成步骤迭代 {step_count}")
-
+            
+            yield StreamEvent(
+                        type=StreamEventType.COMPLETE,
+                        data={"content_type": ContentType.CONTENT},
+                        session_id=initial_state["session_id"],
+                        timestamp=datetime.now().isoformat()
+                    )
             logger.info("PlanningFlow 执行完成")
-            return {"messages": self.msg_list}
         except Exception as e:
             logger.error(f"PlanningFlow 执行错误: {str(e)}", exc_info=True)
-            return f"Execution failed: {str(e)}"
+            yield StreamEvent(
+                type=StreamEventType.ERROR,
+                data={"content_type": ContentType.CONTENT, "error": str(e)},
+                session_id=initial_state["session_id"],
+                timestamp=datetime.now().isoformat()
+            )
 
     async def _create_initial_plan(self, request: str, message_context: List[BaseMessage]) -> None:
         """Create an initial plan based on the request using the flow's LLM and PlanningTool."""
@@ -352,7 +394,12 @@ class PlanningFlow(BaseFlow):
             logger.warning(f"查找当前步骤索引时出错: {e}", exc_info=True)
             return None, None
 
-    async def _execute_step(self, executor: PlanExecuteAgent, step_info: dict, request: str, message_context: List[BaseMessage]) -> WorkflowState:
+    async def _execute_step(self, executor: PlanExecuteAgent, 
+                            step_info: dict, 
+                            request: str, 
+                            message_context: List[BaseMessage], 
+                            step_index: int,
+                            session_id: str) -> AsyncGenerator[StreamEvent, None]:
         """Execute the current step with the specified agent using agent.run()."""
         logger.info(f"执行步骤 {self.current_step_index}")
         # Prepare context for the agent with current plan status
@@ -377,20 +424,21 @@ class PlanningFlow(BaseFlow):
         # Use agent.run() to execute the step
         try:
             messages = message_context + [SystemMessage(content=step_prompt)]
-            step_result = await executor.run(WorkflowState(messages=messages, session_id=self.active_plan_id, iterations=0), step_text)
+            async for event in executor.run(WorkflowState(messages=messages, session_id=session_id, iterations=step_index), step_text):
+                yield event
             # Mark the step as completed after successful execution
             await self._mark_step_completed()
             if executor.state == AgentState.FINISHED:
                 executor.state = AgentState.IDLE
 
-            return step_result
         except Exception as e:
             logger.error(f"Error executing step {self.current_step_index}: {e}")
-            return {
-                "messages": [SystemMessage(content=f"Error executing step {self.current_step_index}: {str(e)}")],
-                "iterations": 0,
-                "session_id": self.active_plan_id
-            }
+            yield StreamEvent(
+                type=StreamEventType.ERROR,
+                data={"content_type": ContentType.CONTENT, "error": str(e)},
+                session_id=session_id,
+                timestamp=datetime.now().isoformat()
+            )
 
     async def _mark_step_completed(self) -> None:
         """Mark the current step as completed."""
