@@ -16,10 +16,10 @@ env_mode = os.getenv('ENV_MODE', 'dev')
 
 if env_mode == 'dev':
     DATABASE_URL = settings.sqlite.dev_url
-    mongo_cfg_path = str(get_work_dir().joinpath('config', 'mongod_dev.conf'))
+    # mongo_cfg_path = str(get_work_dir().joinpath('config', 'mongod_dev.conf'))
 else:
     DATABASE_URL = settings.sqlite.prod_url
-    mongo_cfg_path = str(get_work_dir().joinpath('config', 'mongod_prod.conf'))
+    # mongo_cfg_path = str(get_work_dir().joinpath('config', 'mongod_prod.conf'))
     
 engine = create_engine(DATABASE_URL, echo=settings.sqlite.echo)
 
@@ -77,11 +77,8 @@ async def ping_mongo_ok() -> bool:
         return True
 
 
-
-    
-
 async def prepare_mongodb():
-    if not await ping_mongo_ok() or mongo_cfg_path is None:
+    if not await ping_mongo_ok():
         return
     
     db = mongo_cli.get_database('mcp_chatbot')
@@ -120,6 +117,6 @@ async def shutdown_databases():
     redis_conn_pool.close()
     await mongo_cli.close()
     subprocess.run(['redis-cli', 'shutdown'])
-    if await ping_mongo_ok() and mongo_cfg_path:
-        subprocess.run(['mongod', '--config', mongo_cfg_path, '--shutdown'])
+    # if await ping_mongo_ok() and mongo_cfg_path:
+    #     subprocess.run(['mongod', '--config', mongo_cfg_path, '--shutdown'])
     logger.debug('Closed database connections')

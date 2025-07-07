@@ -4,7 +4,7 @@ if [[ $ENV_MODE = "dev" ]]; then
     mongodb_config=config/mongod_dev.conf
     redis_dir=/internfs/zhengdaifeng/agent_app/mcp_chatbot/redis/dev
 elif [[ $ENV_MODE = "prod" ]]; then
-    mongodb_config=config/mongod_prod.conf
+    # mongodb_config=config/mongod_prod.conf
     redis_dir=/internfs/zhengdaifeng/agent_app/mcp_chatbot/redis/prod
 fi
 
