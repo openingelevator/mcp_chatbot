@@ -424,7 +424,7 @@ class PlanningFlow(BaseFlow):
         # Use agent.run() to execute the step
         try:
             messages = message_context + [SystemMessage(content=step_prompt)]
-            async for event in executor.run(WorkflowState(messages=messages, session_id=session_id, iterations=step_index), step_text):
+            async for event in executor.run(WorkflowState(messages=messages, session_id=session_id, iterations=step_index), step_text, self.current_step_index):
                 yield event
             # Mark the step as completed after successful execution
             await self._mark_step_completed()

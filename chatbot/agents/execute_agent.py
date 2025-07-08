@@ -55,8 +55,9 @@ class PlanExecuteAgent():
         # 创建图
         self.workflow = self._create_graph()
         self.task_description = ""
+        self.current_step_index = -1
         self.graph_state = None
-        
+
     async def initialize(self):
         """初始化 agent，连接到 MCP 服务器"""
         logger.info(f"正在初始化 ExecuteAgent...")
@@ -202,16 +203,6 @@ class PlanExecuteAgent():
                     if 'tool_calls' in chunk.additional_kwargs:
                         for tool_call in chunk.additional_kwargs['tool_calls']:
                             idx = tool_call["index"]
-                            yield StreamEvent(
-                                type=StreamEventType.CONTENT_BLOCK_DELTA,
-                                data={"index": state["iterations"], 
-                                      "content_type": ContentType.INPUT_JSON_DELTA, 
-                                      "tool_name": tool_call["function"]["name"],
-                                      "tool_id": tool_call["id"],
-                                      "input_json": tool_call["function"]["arguments"]},
-                                session_id=state["session_id"],
-                                timestamp=datetime.now().isoformat()
-                            ) 
                             if idx not in tool_calls:
                                 tool_calls[idx] = tool_call
                             else:
@@ -219,6 +210,17 @@ class PlanExecuteAgent():
             
             tool_calls = [tool_call for tool_call in tool_calls.values() if tool_call['id'] is not None]
             if len(tool_calls) > 0:
+                for tool_call in tool_calls:
+                    yield StreamEvent(
+                            type=StreamEventType.CONTENT_BLOCK_DELTA,
+                            data={ "index": state["iterations"], 
+                                    "content_type": ContentType.INPUT_JSON_DELTA, 
+                                    "tool_name": tool_call["function"]["name"],
+                                    "tool_id": tool_call["id"],
+                                    "input_json": tool_call["function"]["arguments"]},
+                            session_id=state["session_id"],
+                            timestamp=datetime.now().isoformat()
+                        ) 
                 response = AIMessage(content=response_content, additional_kwargs={"tool_calls": tool_calls})
             else:
                 response = AIMessage(content=response_content)
@@ -366,12 +368,14 @@ class PlanExecuteAgent():
         yield new_state
 
     async def run(self, initial_state: WorkflowState, 
-                  task_description: str) -> AsyncGenerator[StreamEvent, None]:
+                  task_description: str,
+                  current_step_index: int) -> AsyncGenerator[StreamEvent, None]:
         self.task_description = task_description
+        self.current_step_index = current_step_index
         self.state = AgentState.RUNNING
         yield StreamEvent(
                 type=StreamEventType.STEP_START,
-                data={"content_type": ContentType.STEP, "content":self.task_description},
+                data={"content_type": ContentType.STEP, "content":self.task_description, "step_index": current_step_index},
                 session_id=initial_state["session_id"],
                 timestamp=datetime.now().isoformat()
             )
@@ -401,7 +405,7 @@ class PlanExecuteAgent():
             
             yield StreamEvent(
                     type=StreamEventType.STEP_END,
-                    data={"content_type": ContentType.STEP},
+                    data={"content_type": ContentType.STEP, "step_index": current_step_index},
                     session_id=initial_state["session_id"],
                     timestamp=datetime.now().isoformat()
             )
