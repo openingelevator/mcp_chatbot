@@ -143,8 +143,9 @@ class PlanningFlow(BaseFlow):
             session_id=initial_state["session_id"],
             timestamp=datetime.now().isoformat()
         )
-        self.msg_list.extend(initial_state["messages"])
         last_message = initial_state["messages"][-1]
+        logger.debug(f"last_message: {last_message}")
+        self.msg_list.append(last_message)
         input_text = ""
         if isinstance(last_message, HumanMessage):
             if isinstance(last_message.content, str):
@@ -199,13 +200,15 @@ class PlanningFlow(BaseFlow):
             step_count = 0
             step_index = 0
             logger.info("开始执行计划步骤")
+            self.msg_list = convert_langchain_to_response(self.msg_list)
             while True:
                 # Get current step to execute
                 logger.debug(f"获取当前步骤信息 (迭代 {step_count})")
                 self.current_step_index, step_info = await self._get_current_step_info()
                 if self.current_step_index is None:
+                    with open("msg_list.json", "w") as f:
+                        json.dump(self.msg_list, f, indent=2, ensure_ascii=False)
                     logger.info("没有更多步骤或计划已完成，结束执行")
-                    self.msg_list.extend(message_context)
                     break
                 
                 logger.info(f"执行步骤 {self.current_step_index}: {step_info.get('text', 'Unknown step')}")
@@ -218,7 +221,15 @@ class PlanningFlow(BaseFlow):
                                                        step_index, 
                                                        initial_state["session_id"]):
                     yield event
-                message_context = executor.get_graph_state()["messages"]
+                message_context_len = len(message_context)
+                update_message_context = executor.get_graph_state()["messages"]
+                save_msg_list = [msg for msg in  update_message_context[message_context_len:] if msg.type != "system"]
+                save_msg_list = convert_langchain_to_response(save_msg_list)
+                for msg in save_msg_list:
+                    msg["step_index"] = step_count
+                    msg["step_text"] = step_info.get("text", f"Step {step_count}")
+                    self.msg_list.append(msg)
+                message_context = update_message_context
                 step_index = executor.get_graph_state()["iterations"] 
                 # Check if agent wants to terminate
                 # if hasattr(executor, "state") and executor.state == AgentState.FINISHED:
@@ -284,7 +295,6 @@ class PlanningFlow(BaseFlow):
         # Call LLM with PlanningTool
         response = await self.llm_with_planning_tool.ainvoke(messages)
         logger.debug(f"LLM 响应类型: {response}")
-        self.msg_list.append(response)
         # Process tool calls if present
         tool_calls = response.additional_kwargs.get("tool_calls")
         if tool_calls:
@@ -308,9 +318,8 @@ class PlanningFlow(BaseFlow):
 
                     # Execute the tool via ToolCollection instead of directly
                     result = await self.planning_tool.execute(**tool_args)
-                    self.msg_list.append(ToolMessage(content=result.output, 
-                                                     name=tool_name, 
-                                                     tool_call_id=tool_id))
+                    self.msg_list.append(AIMessage(content=result.output, 
+                                                   additional_kwargs={"type": "initial_plan"}))
                     logger.info(f"计划创建结果: {str(result)}")
                     return
 

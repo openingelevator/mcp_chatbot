@@ -67,15 +67,16 @@ def convert_langchain_to_response(messages: List[BaseMessage], attachments: List
     for message in messages:
         role = message.type
         content = message.content
+        msg_data = {}
         if role == "tool":
             tool_call_id = message.tool_call_id
             tool_call_name = message.name
-            converted_messages.append({
+            msg_data = {
                 "role": "tool",
                 "content": content,
                 "tool_call_id": tool_call_id,
                 "tool_call_name": tool_call_name
-            })
+            }
         elif role == "ai":
             msg_data = {
                 "role": "assistant",
@@ -84,8 +85,9 @@ def convert_langchain_to_response(messages: List[BaseMessage], attachments: List
             tool_calls = message.additional_kwargs.get("tool_calls", [])
             if len(tool_calls) > 0:
                 msg_data["tool_calls"] = tool_calls
-            converted_messages.append(msg_data)
-        else:
+            if message.additional_kwargs.get("type", None) == "initial_plan":
+                msg_data["type"] = "initial_plan"
+        elif role == "human":
             msg_data = {
                 "role": "user",
                 "content": content
@@ -95,6 +97,12 @@ def convert_langchain_to_response(messages: List[BaseMessage], attachments: List
             
             if isinstance(content, list) and len(content)>0:
                 msg_data['content'] = content[0]['text']
-                
-            converted_messages.append(msg_data)
+            
+        else:
+            msg_data = {
+                "role": "system",
+                "content": content
+            }
+        
+        converted_messages.append(msg_data)
     return converted_messages

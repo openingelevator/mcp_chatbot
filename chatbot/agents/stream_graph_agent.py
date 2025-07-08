@@ -208,7 +208,7 @@ class StreamGraphAgent:
             logger.exception(f"LLM 调用失败: {str(e)}")
             # 如果是因为消息序列不完整导致的错误，返回清理后的状态
             yield {
-                "messages": messages,
+                "messages": messages + [AIMessage(content=f"LLM 调用失败: {str(e)}")],
                 "iterations": state["iterations"],
                 "session_id": state["session_id"]
             }
@@ -339,12 +339,18 @@ class StreamGraphAgent:
                                 timestamp=datetime.now().isoformat()
                             )
                         elif message_type == ContentType.INPUT_JSON_DELTA:
-                            yield StreamEvent(
-                                type=StreamEventType.CONTENT_BLOCK_DELTA,
-                                data={"index": iterations, "content_type": ContentType.INPUT_JSON_DELTA, "input_json": chunk.get('input_json', [])},
-                                session_id=session_id,
-                                timestamp=datetime.now().isoformat()
-                            )
+                            tool_uses  = chunk.get('input_json', [])
+                            for tool_use in tool_uses:
+                                yield StreamEvent(
+                                    type=StreamEventType.CONTENT_BLOCK_DELTA,
+                                    data={"index": iterations, 
+                                          "content_type": ContentType.INPUT_JSON_DELTA,
+                                          "tool_name": tool_use["function"]["name"],
+                                          "tool_id": tool_use["id"],
+                                          "input_json": tool_use["function"]["arguments"]},
+                                    session_id=session_id,
+                                    timestamp=datetime.now().isoformat()
+                                )
                 
                 elif node_name == "agent" and node_type == "on_chain_end":
                     if event.get('tags', ['none'])[0].startswith('seq'):

@@ -57,6 +57,7 @@ class PlanExecuteAgent():
         self.task_description = ""
         self.current_step_index = -1
         self.graph_state = None
+        self.save_msg_list = []
 
     async def initialize(self):
         """初始化 agent，连接到 MCP 服务器"""
@@ -246,7 +247,7 @@ class PlanExecuteAgent():
             logger.exception(f"LLM 调用失败: {str(e)}")
             # 如果是因为消息序列不完整导致的错误，返回清理后的状态
             yield {
-                "messages": messages,
+                "messages": messages + [AIMessage(content=f"LLM 调用失败: {str(e)}")],
                 "iterations": state["iterations"],
                 "session_id": state["session_id"]
             }
