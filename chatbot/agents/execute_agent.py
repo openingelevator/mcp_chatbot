@@ -45,7 +45,6 @@ class PlanExecuteAgent():
         self.task_description = ""
         self.current_step_index = -1
         self.graph_state = None
-        self.save_msg_list = []
 
     async def initialize(self):
         """初始化 agent，连接到 MCP 服务器"""
@@ -269,6 +268,7 @@ class PlanExecuteAgent():
                 "iterations": state["iterations"],
                 "session_id": state["session_id"]
             }
+            return
         
         # 处理所有工具调用
         new_messages = messages.copy()
@@ -337,6 +337,7 @@ class PlanExecuteAgent():
                 "iterations": state["iterations"],
                 "session_id": state["session_id"]
             }
+            return 
         
         # 按顺序添加所有工具响应
         new_messages.extend(tool_responses)

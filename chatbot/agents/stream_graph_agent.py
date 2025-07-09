@@ -152,6 +152,12 @@ class StreamGraphAgent:
         messages = state["messages"]
         logger.info(f"执行 agent 节点 - 会话ID: {state['session_id']}, 迭代次数: {state['iterations']}")
         logger.debug(f"当前消息数量: {len(messages)}")
+        yield StreamEvent(
+                    type=StreamEventType.CONTENT_BLOCK_START,
+                    data={"index": state["iterations"], "content_type": ContentType.CONTENT},
+                    session_id=state["session_id"],
+                    timestamp=datetime.now().isoformat()
+            )
         # 调用模型
         try:
             # 使用正确的方式收集流式输出
@@ -162,10 +168,14 @@ class StreamGraphAgent:
                 # 处理文本内容
                 if hasattr(chunk, 'content') and chunk.content:
                     response_content += chunk.content
-                    yield {
-                        "type": ContentType.TEXT_DELTA,
-                        "text": chunk.content,
-                    }
+                    yield StreamEvent(
+                        type=StreamEventType.CONTENT_BLOCK_DELTA,
+                        data={"index": state["iterations"], 
+                              "content_type": ContentType.TEXT_DELTA, 
+                              "content": chunk.content},
+                        session_id=state["session_id"],
+                        timestamp=datetime.now().isoformat()
+                    )
                     
                 if hasattr(chunk, 'additional_kwargs') and chunk.additional_kwargs:
                     if 'tool_calls' in chunk.additional_kwargs:
@@ -178,17 +188,29 @@ class StreamGraphAgent:
             
             tool_calls = [tool_call for tool_call in tool_calls.values() if tool_call['id'] is not None]
             if len(tool_calls) > 0:
-                yield {
-                    "type": ContentType.INPUT_JSON_DELTA,
-                    "input_json": tool_calls,
-                }
+                for tool_call in tool_calls:
+                    yield StreamEvent(
+                            type=StreamEventType.CONTENT_BLOCK_DELTA,
+                            data={ "index": state["iterations"], 
+                                    "content_type": ContentType.INPUT_JSON_DELTA, 
+                                    "tool_name": tool_call["function"]["name"],
+                                    "tool_id": tool_call["id"],
+                                    "input_json": tool_call["function"]["arguments"]},
+                            session_id=state["session_id"],
+                            timestamp=datetime.now().isoformat()
+                        ) 
                 response = AIMessage(content=response_content, additional_kwargs={"tool_calls": tool_calls})
             else:
                 response = AIMessage(content=response_content)
             
             logger.info(f"LLM 响应: {response}")
             logger.debug(f"LLM 响应类型: {type(response).__name__}")
-            
+            yield StreamEvent(
+                    type=StreamEventType.CONTENT_BLOCK_STOP,
+                    data={"index": state["iterations"], "content_type": ContentType.CONTENT},
+                    session_id=state["session_id"],
+                    timestamp=datetime.now().isoformat()
+                )
             # 更新状态
             new_state = {
                 "messages": messages + [response],
@@ -213,7 +235,12 @@ class StreamGraphAgent:
         messages = state["messages"]
         last_message = messages[-1]
         logger.info(f"执行 MCP 调用节点 - 会话ID: {state['session_id']}, 迭代次数: {state['iterations']}")
-        
+        yield StreamEvent(
+                type=StreamEventType.TOOL_START,
+                data={"index": state["iterations"], "content_type": ContentType.TOOL},
+                session_id=state["session_id"],
+                timestamp=datetime.now().isoformat()
+            )
         # 获取工具调用信息
         tool_calls = last_message.additional_kwargs["tool_calls"]
         if not tool_calls:
@@ -261,6 +288,19 @@ class StreamGraphAgent:
                 )
                 tool_responses.append(error_message)
         
+        for tool_response in tool_responses:
+            yield StreamEvent(
+                type=StreamEventType.TOOL_RESULT,
+                data={"index": state["iterations"], 
+                      "content_type": ContentType.TOOL_CALL, 
+                      "tool_result":  {
+                            'content': tool_response.content,
+                            'name': tool_response.name,
+                            'tool_call_id': tool_response.tool_call_id
+                        }},
+                session_id=state["session_id"],
+                timestamp=datetime.now().isoformat()
+            )
         # 确保所有工具调用都有响应
         if len(tool_responses) != len(tool_calls):
             logger.error(f"工具响应数量 ({len(tool_responses)}) 与工具调用数量 ({len(tool_calls)}) 不匹配")
@@ -271,14 +311,16 @@ class StreamGraphAgent:
             }
             return
         
-        yield {
-            "type": ContentType.TOOL_CALL,
-            "tool_calls": tool_responses,
-        }
         
         # 按顺序添加所有工具响应
         new_messages.extend(tool_responses)
-        logger.info(f"MCP 调用节点完成 - 新消息: {new_messages}")
+        # logger.info(f"MCP 调用节点完成 - 新消息: {new_messages}")
+        yield StreamEvent(
+                type=StreamEventType.TOOL_END,
+                data={"index": state["iterations"], "content_type": ContentType.TOOL},
+                session_id=state["session_id"],
+                timestamp=datetime.now().isoformat()
+            )
         new_state = {
             "messages": new_messages,
             "iterations": state["iterations"] + 1,
@@ -303,98 +345,17 @@ class StreamGraphAgent:
         yield start_event
         
         try:
-            iterations = 0
             async for event in self.workflow.astream_events(
                 initial_state, 
                 version="v1", 
             ):
                 # 处理不同类型的事件
-                node_name = event.get("name")
-                node_type = event.get("event")                     
-                
-                if node_name == "agent" and node_type == "on_chain_start":
-                    if event.get('tags', ['none'])[0].startswith('seq'):
-                        yield StreamEvent(
-                            type=StreamEventType.CONTENT_BLOCK_START,
-                            data={"index": iterations, "content_type": ContentType.CONTENT},
-                            session_id=session_id,
-                            timestamp=datetime.now().isoformat()
-                        )
-                
-                # 处理 agent 节点的内容块增量
-                elif node_name == "agent" and node_type == "on_chain_stream":
+                node_type = event.get("event") 
+                if node_type == "on_chain_stream":
                     chunk = event['data']['chunk']
                     message_type = chunk.get('type', '')
                     if message_type != '':
-                        if message_type == ContentType.TEXT_DELTA:
-                            yield StreamEvent(
-                                type=StreamEventType.CONTENT_BLOCK_DELTA,
-                                data={"index": iterations, "content_type": ContentType.TEXT_DELTA, "content": chunk.get('text', '')},
-                                session_id=session_id,
-                                timestamp=datetime.now().isoformat()
-                            )
-                        elif message_type == ContentType.INPUT_JSON_DELTA:
-                            tool_uses  = chunk.get('input_json', [])
-                            for tool_use in tool_uses:
-                                yield StreamEvent(
-                                    type=StreamEventType.CONTENT_BLOCK_DELTA,
-                                    data={"index": iterations, 
-                                          "content_type": ContentType.INPUT_JSON_DELTA,
-                                          "tool_name": tool_use["function"]["name"],
-                                          "tool_id": tool_use["id"],
-                                          "input_json": tool_use["function"]["arguments"]},
-                                    session_id=session_id,
-                                    timestamp=datetime.now().isoformat()
-                                )
-                
-                elif node_name == "agent" and node_type == "on_chain_end":
-                    if event.get('tags', ['none'])[0].startswith('seq'):
-                        yield StreamEvent(
-                            type=StreamEventType.CONTENT_BLOCK_STOP,
-                            data={"index": iterations, "content_type": ContentType.CONTENT},
-                            session_id=session_id,
-                            timestamp=datetime.now().isoformat()
-                        )
-                        iterations += 1
-                
-                # 处理 MCP 工具调用节点开始
-                elif node_name == "mcp_call" and node_type == "on_chain_start":
-                    if event.get('tags', ['none'])[0].startswith('seq'):
-                        yield StreamEvent(
-                            type=StreamEventType.TOOL_START,
-                            data={"index": iterations, "content_type": ContentType.TOOL},
-                            session_id=session_id,
-                            timestamp=datetime.now().isoformat()
-                        )
-                
-                # 处理 MCP 工具调用节点结束
-                elif node_name == "mcp_call" and node_type == "on_chain_stream":
-                    chunk = event['data']['chunk']
-                    message_type = chunk.get('type', '')
-                    if message_type == ContentType.TOOL_CALL:
-                        tool_calls = [
-                            {
-                                'content': tool_call.content,
-                                'name': tool_call.name,
-                                'tool_call_id': tool_call.tool_call_id
-                            } for tool_call in chunk.get('tool_calls', [])
-                        ]
-                        logger.info(f"MCP 工具调用节点结束: {tool_calls}")
-                        yield StreamEvent(
-                            type=StreamEventType.TOOL_RESULT,
-                            data={"index": iterations, "content_type": ContentType.TOOL_CALL, "tool_calls": tool_calls},
-                            session_id=session_id,
-                            timestamp=datetime.now().isoformat()
-                        )
-                elif node_name == "mcp_call" and node_type == "on_chain_end":
-                    if event.get('tags', ['none'])[0].startswith('seq'):
-                        yield StreamEvent(
-                            type=StreamEventType.TOOL_END,
-                            data={"index": iterations, "content_type": ContentType.TOOL},
-                            session_id=session_id,
-                            timestamp=datetime.now().isoformat()
-                        )
-                        iterations += 1
+                        yield chunk
                                         
             # 发送完成事件
             logger.info(f"Agent流式运行完成 - 会话ID: {session_id}")
