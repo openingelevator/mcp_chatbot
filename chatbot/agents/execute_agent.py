@@ -289,7 +289,12 @@ class PlanExecuteAgent():
                 # logger.debug(f"工具输出: {tool_result}")
                 
                 if tool_name == "mcp_AI4S_get_electron_microscope_recognize":
-                    tool_output_json = json.loads(tool_result.output)
+                    try:
+                        tool_output_json = json.loads(tool_result.output)
+                    except Exception as e:
+                        logger.exception(f"工具输出解析失败: {str(e)}")
+                        tool_output_json = {"error": str(e)}
+                        
                     tool_output_file_name = f"{tool_id}.json"
                     with open(os.path.join(POLYGONS_DATA_BASE_PATH, tool_output_file_name), "w") as f:
                         json.dump(tool_output_json, f, indent=2, ensure_ascii=False)
