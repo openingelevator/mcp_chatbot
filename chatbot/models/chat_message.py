@@ -41,6 +41,9 @@ class ChatMessage(BaseModel):
     session_id: str
     content: str
     created_at: datetime
+    content_tag: Optional[str] = None
+    step_index: Optional[int] = None
+    step_text: Optional[str] = None
 
     @classmethod
     def from_dict(cls, data: dict) -> 'ChatMessage':
@@ -50,6 +53,9 @@ class ChatMessage(BaseModel):
             role=data['role'],
             content=data['content'],
             created_at=data['created_at'],
+            content_tag=data['content_tag'],
+            step_index=data['step_index'],
+            step_text=data['step_text']
         )
 
     def to_dict(self):
@@ -58,6 +64,9 @@ class ChatMessage(BaseModel):
             "role": self.role,
             "content": self.content,
             "created_at": self.created_at,
+            "content_tag": self.content_tag,
+            "step_index": self.step_index,
+            "step_text": self.step_text
         }
 
 class UserMessage(ChatMessage):
@@ -75,12 +84,15 @@ class AssistantMessage(ChatMessage):
     """助手消息模型"""
     role: str = "assistant"
     tool_calls: Optional[list[Any]] = None
+    plan_data: Optional[dict] = None
 
     def to_dict(self):
         """重写to_dict方法以包含tool_calls字段"""
         data = super().to_dict()
         if self.tool_calls is not None:
             data["tool_calls"] = self.tool_calls
+        if self.plan_data is not None:
+            data["plan_data"] = self.plan_data
         return data
 
 class ToolMessage(ChatMessage):

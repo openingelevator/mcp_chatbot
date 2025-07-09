@@ -13,23 +13,24 @@ def convert_messages_to_langchain(messages: List[Dict[str, str]]) -> List[BaseMe
         if role == "user":
             if msg.get("attachments") is None :
                 converted_messages.append(HumanMessage(content=content))
+                continue
+            
+            attachments = msg.get("attachments")
+            # 目前只处理图片附件
+            if len(attachments) > 0:
+                content=[{"type": "text", "text": content}]
+                # 拼接图片的原始链接使llm可以正确调用
+                attachment_url_str = "<attachment_urls>"
+                for attachment in attachments:
+                    if attachment.get("file_type") == "image":
+                        usr_str = f"<url>{attachment.get('url')}</url>"
+                        attachment_url_str += f"{usr_str};"
+                        content.append({"type": "image_url", "image_url": {"url": attachment.get("url")}})
+                attachment_url_str += "</attachment_urls>"
+                content.append({"type": "text", "text": attachment_url_str})
+                converted_messages.append(HumanMessage(content=content))
             else:
-                attachments = msg.get("attachments")
-                # 目前只处理图片附件
-                if len(attachments) > 0:
-                    content=[{"type": "text", "text": content}]
-                    # 拼接图片的原始链接使llm可以正确调用
-                    attachment_url_str = "<attachment_urls>"
-                    for attachment in attachments:
-                        if attachment.get("file_type") == "image":
-                            usr_str = f"<url>{attachment.get('url')}</url>"
-                            attachment_url_str += f"{usr_str};"
-                            content.append({"type": "image_url", "image_url": {"url": attachment.get("url")}})
-                    attachment_url_str += "</attachment_urls>"
-                    content.append({"type": "text", "text": attachment_url_str})
-                    converted_messages.append(HumanMessage(content=content))
-                else:
-                    converted_messages.append(HumanMessage(content=content))
+                converted_messages.append(HumanMessage(content=content))
         elif role == "assistant":
             # 创建AIMessage，如果有tool_calls则包含在additional_kwargs中
             additional_kwargs = {}
@@ -85,8 +86,10 @@ def convert_langchain_to_response(messages: List[BaseMessage], attachments: List
             tool_calls = message.additional_kwargs.get("tool_calls", [])
             if len(tool_calls) > 0:
                 msg_data["tool_calls"] = tool_calls
-            if message.additional_kwargs.get("type", None) == "initial_plan":
-                msg_data["type"] = "initial_plan"
+            if message.additional_kwargs.get("content_tag", None) == "initial_plan":
+                msg_data["content_tag"] = "initial_plan"
+                msg_data["plan_data"] = message.additional_kwargs.get("plan_data", {})
+            
         elif role == "human":
             msg_data = {
                 "role": "user",

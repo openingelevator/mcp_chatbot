@@ -4,13 +4,13 @@ from fastapi.responses import StreamingResponse
 from loguru import logger
 from langchain_core.messages import HumanMessage
 from ..agents.langchain_agent import LangChainAgent
-from ..agents.graph_agent import GraphAgent, AgentState
+from ..agents.graph_agent import GraphAgent
 from ..agents.stream_graph_agent import StreamGraphAgent, StreamEventType
 from ..models.chat_message_api import ChatRequest, ChatResponse, MCPChatResponse
 from ..services.message_service import MessageService
 from utils.api_response import ApiResponse
 from utils.message_converter import convert_messages_to_langchain, convert_langchain_to_response
-from ..agents.execute_agent import PlanExecuteAgent, WorkflowState
+from ..agents.state import WorkflowState
 from ..flow.planning import PlanningFlow
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -158,7 +158,7 @@ async def chat_with_mcp(request: ChatRequest, background_tasks: BackgroundTasks)
         # 将messages转换为BaseMessage
         messages = convert_messages_to_langchain(messages)
         logger.info(f"messages: {messages}")
-        initial_state = AgentState(
+        initial_state = WorkflowState(
             messages=messages,
             iterations=0,
             session_id=session_id
@@ -220,7 +220,7 @@ async def chat_with_mcp_stream(request: ChatRequest, background_tasks: Backgroun
         messages = convert_messages_to_langchain(messages)
         logger.info(f"messages: {messages}")
         # 创建初始状态
-        initial_state = AgentState(
+        initial_state = WorkflowState(
             messages=messages,
             iterations=0,
             session_id=session_id
@@ -299,14 +299,17 @@ async def plan_flow(request: ChatRequest, background_tasks: BackgroundTasks):
         
         # 准备初始状态
         logger.info(f"开始处理会话 {session_id} 的流式请求")
-        
+        history_messages = await message_service.get_history_messages(session_id)
+        logger.info(f"历史消息数: {len(history_messages)}")
         user_query = {
                 "role": "user",
                 "content": request.message_content
         }
         if request.attachments:
             user_query["attachments"] = request.attachments
-        messages = convert_messages_to_langchain([user_query])
+            
+        messages = history_messages + [user_query]
+        messages = convert_messages_to_langchain(messages)
         logger.info(f"messages: {messages}")
         initial_state = WorkflowState(
             messages=messages,
@@ -324,7 +327,11 @@ async def plan_flow(request: ChatRequest, background_tasks: BackgroundTasks):
                     )
                     yield f"data: {event_json}\n\n"
                     
-                        
+                await message_service.save_messages_batch(
+                    session_id=session_id,
+                    user_id=request.user_id,
+                    messages=agent.get_msg_list()
+                )
             except Exception as e:
                 logger.exception(f"流式处理过程中发生错误: {str(e)}")
                 error_event = json.dumps(

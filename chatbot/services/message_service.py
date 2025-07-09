@@ -38,7 +38,10 @@ class MessageService:
                 tool_call_name = msg.get("tool_call_name")
                 tool_calls = msg.get("tool_calls")
                 attachments = msg.get("attachments")
-                
+                content_tag = msg.get("content_tag")
+                step_index = msg.get("step_index")
+                step_text = msg.get("step_text")
+                plan_data = msg.get("plan_data")
                 # 记录用户消息内容用于更新会话标题
                 if role == "user":
                     user_message_content = content
@@ -51,7 +54,11 @@ class MessageService:
                     tool_call_id=tool_call_id,
                     tool_call_name=tool_call_name,
                     tool_calls=tool_calls,
-                    attachments=attachments
+                    attachments=attachments,
+                    content_tag=content_tag,
+                    step_index=step_index,
+                    step_text=step_text,
+                    plan_data=plan_data
                 )
                 
                 message_objects.append(message.to_dict())
@@ -184,40 +191,54 @@ class MessageService:
                     "index": turn["index"],
                 }
                 for msg in turn["messages"]:
+                    formatted_msg = {}
                     if msg["role"] == "user":
-                        formatted_turn["content"].append({
+                        formatted_msg = {
                             "type": "text",
                             "text": msg["content"],
                             "created_at": msg["created_at"],
                             "attachments": msg.get("attachments", [])
-                        })
+                        }
                     elif msg["role"] == "assistant":
                         if msg['content'] != "":
-                            formatted_turn["content"].append({
+                            formatted_msg = {
                                 "type": "text",
                                 "text": msg["content"],
                                 "created_at": msg["created_at"]
-                            })
+                            }
                         
                         if msg.get('tool_calls') is not None and len(msg.get('tool_calls')) > 0:
                             for tool_call in msg['tool_calls']:
-                                formatted_turn["content"].append({
+                                formatted_msg = {
                                     "type": "tool_use",
                                     "name": tool_call['function']['name'],
                                     "input": tool_call['function']['arguments'],
                                     "id": tool_call['id'],
                                     "created_at": msg["created_at"]
-                                })
+                                }
                     elif msg["role"] == "tool":
                         if msg['content'] != "":
-                            formatted_turn["content"].append({
+                            formatted_msg = {
                                 "type": "tool_result",
                                 "content": msg["content"],
                                 "name": msg["tool_call_name"],
                                 "id": msg["tool_call_id"],
                                 "created_at": msg["created_at"]
-                            })
+                            }
+                    
+                    if msg.get("content_tag") is not None:
+                        formatted_msg["content_tag"] = msg["content_tag"]
                         
+                    if msg.get("plan_data") is not None:
+                        formatted_turn["plan_data"] = msg["plan_data"]
+                    
+                    if msg.get("step_index") is not None:
+                        formatted_msg["step_index"] = msg["step_index"]
+                    
+                    if msg.get("step_text") is not None:
+                        formatted_msg["step_text"] = msg["step_text"]
+                        
+                    formatted_turn["content"].append(formatted_msg)
                 formatted_turn_messages.append(formatted_turn)
             
             # 反转消息列表，使其按序号正序排列

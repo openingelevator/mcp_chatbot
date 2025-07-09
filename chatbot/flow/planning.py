@@ -117,6 +117,9 @@ class PlanningFlow(BaseFlow):
         logger.debug(f"已绑定{len(available_tools.tools)}个工具到 规划LLM")
         logger.info("PlanningFlow 初始化完成")
 
+    def get_msg_list(self) -> List[BaseMessage]:
+        return self.msg_list
+    
     def get_executor(self, step_type: Optional[str] = None) -> PlanExecuteAgent:
         """
         Get an appropriate executor agent for the current step.
@@ -206,8 +209,6 @@ class PlanningFlow(BaseFlow):
                 logger.debug(f"获取当前步骤信息 (迭代 {step_count})")
                 self.current_step_index, step_info = await self._get_current_step_info()
                 if self.current_step_index is None:
-                    with open("msg_list.json", "w") as f:
-                        json.dump(self.msg_list, f, indent=2, ensure_ascii=False)
                     logger.info("没有更多步骤或计划已完成，结束执行")
                     break
                 
@@ -266,27 +267,9 @@ class PlanningFlow(BaseFlow):
             "请优化清晰度和效率。"
         ]
         system_message_content = "\n".join(system_message_content)
-        # agents_description = []
-        # for key in self.executor_keys:
-        #     if key in self.agents:
-        #         agents_description.append(
-        #             {
-        #                 "name": key.upper(),
-        #                 "description": self.agents[key].description,
-        #             }
-        #         )
-        # if len(agents_description) > 1:
-        #     # Add description of agents to select
-        #     system_message_content += (
-        #         f"\nNow we have {len(agents_description)} agents. "
-        #         f"The infomation of them are below: {json.dumps(agents_description)}\n"
-        #         "When creating steps in the planning tool, please specify the agent names using the format '[agent_name]'."
-        #     )
 
-        # Create a system message for plan creation
         system_message = SystemMessage(content=system_message_content)
 
-        # Create a user message with the request
         user_message = HumanMessage(content=
             f"使用中文创建一个合理的计划，并包含明确的步骤来完成任务: {request}"
         )
@@ -305,7 +288,6 @@ class PlanningFlow(BaseFlow):
                     logger.info("处理规划工具调用")
                     # Parse the arguments
                     tool_args = json.loads(tool_call["function"]["arguments"])
-                    tool_id = tool_call["id"]
                     if isinstance(tool_args, str):
                         try:
                             tool_args = json.loads(tool_args)
@@ -318,8 +300,16 @@ class PlanningFlow(BaseFlow):
 
                     # Execute the tool via ToolCollection instead of directly
                     result = await self.planning_tool.execute(**tool_args)
+                    
+                    plan_data = self.planning_tool.plans[self.active_plan_id]
+                    meta_plan_data = {
+                        "plan_id": plan_data.get("plan_id", ""),
+                        "title": plan_data.get("title", "Untitled Plan"),
+                        "step_list": plan_data.get("steps", [])
+                    }
                     self.msg_list.append(AIMessage(content=result.output, 
-                                                   additional_kwargs={"type": "initial_plan"}))
+                                                   additional_kwargs={"content_tag": "initial_plan",
+                                                                      "plan_data": meta_plan_data}))
                     logger.info(f"计划创建结果: {str(result)}")
                     return
 

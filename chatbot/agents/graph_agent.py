@@ -1,8 +1,8 @@
-from typing import Dict, List, Any, TypedDict, Annotated
+from typing import Dict, List, Any
 from langgraph.graph import StateGraph, END
 from langchain_core.messages import (
     AIMessage, 
-    FunctionMessage, BaseMessage, ToolMessage
+    FunctionMessage, ToolMessage
 )
 from langchain_openai import AzureChatOpenAI
 import json
@@ -12,12 +12,7 @@ from chatbot.tools.mcp import MCPClients, server_configs
 from chatbot.tools.python_execute import PythonExecute
 from chatbot.tools.tool_collection import ToolCollection
 from config.settings import settings
-
-# 定义状态类型
-class AgentState(TypedDict):
-    messages: Annotated[List[BaseMessage], "对话历史"]
-    iterations: Annotated[int, "迭代次数"]
-    session_id: Annotated[str, "会话ID"]
+from chatbot.agents.state import WorkflowState
 
 class GraphAgent:
     # 设置最大迭代次数
@@ -100,7 +95,7 @@ class GraphAgent:
     def _create_graph(self) -> StateGraph:
         logger.info("正在创建工作流图...")
         # 创建图实例
-        workflow = StateGraph(AgentState)
+        workflow = StateGraph(WorkflowState)
         
         # 添加节点
         workflow.add_node("agent", self._agent_node)
@@ -128,7 +123,7 @@ class GraphAgent:
         
         return workflow.compile()
     
-    def _should_use_tool(self, state: AgentState) -> str:
+    def _should_use_tool(self, state: WorkflowState) -> str:
         """决定下一步是使用工具还是结束"""
         # 检查是否达到最大迭代次数
         if state["iterations"] >= self.MAX_ITERATIONS:
@@ -142,7 +137,7 @@ class GraphAgent:
             logger.debug(f"工具调用详情: {last_message.additional_kwargs.get('tool_calls')}")
         return decision
     
-    async def _agent_node(self, state: AgentState) -> AgentState:
+    async def _agent_node(self, state: WorkflowState) -> WorkflowState:
         """Agent 节点：调用模型"""
         messages = state["messages"]
         logger.info(f"执行 agent 节点 - 会话ID: {state['session_id']}, 迭代次数: {state['iterations']}")
@@ -171,7 +166,7 @@ class GraphAgent:
                 "session_id": state["session_id"]
             }
     
-    async def _mcp_call_node(self, state: AgentState) -> AgentState:
+    async def _mcp_call_node(self, state: WorkflowState) -> WorkflowState:
         """MCP 调用节点：执行 MCP 工具调用"""
         messages = state["messages"]
         last_message = messages[-1]
@@ -252,7 +247,7 @@ class GraphAgent:
         logger.debug(f"MCP 调用节点完成 - 迭代次数: {new_state['iterations']}")
         return new_state
     
-    async def run(self, initial_state: AgentState) -> Dict[str, Any]:
+    async def run(self, initial_state: WorkflowState) -> Dict[str, Any]:
         """运行 agent"""
         session_id = initial_state['session_id']
         logger.info(f"开始新的会话 - 会话ID: {session_id}")

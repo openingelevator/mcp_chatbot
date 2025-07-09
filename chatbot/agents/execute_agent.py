@@ -15,19 +15,7 @@ import os
 from chatbot.tools.paticle_tool import POLYGONS_DATA_BASE_PATH
 from chatbot.agents.stream_event import StreamEvent, StreamEventType, ContentType
 from datetime import datetime
-
-class AgentState(str, Enum):
-    """Agent execution states"""
-    IDLE = "IDLE"
-    RUNNING = "RUNNING"
-    FINISHED = "FINISHED"
-    ERROR = "ERROR"
-    
-    
-class WorkflowState(TypedDict):
-    messages: Annotated[List[BaseMessage], "对话历史"]
-    iterations: Annotated[int, "迭代次数"]
-    session_id: Annotated[str, "会话ID"]
+from chatbot.agents.state import AgentState, WorkflowState
     
 class PlanExecuteAgent():
     def __init__(self):

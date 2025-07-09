@@ -13,7 +13,11 @@ class MessageFactory:
         tool_call_id: Optional[str] = None,
         tool_call_name: Optional[str] = None,
         tool_calls: Optional[list[Any]] = None,
-        attachments: Optional[list[Any]] = None
+        attachments: Optional[list[Any]] = None,
+        content_tag: Optional[str] = None,
+        step_index: Optional[int] = None,
+        step_text: Optional[str] = None,
+        plan_data: Optional[dict] = None
     ) -> ChatMessage:
         """
         根据角色创建对应的消息对象
@@ -35,7 +39,10 @@ class MessageFactory:
                 content=content,
                 role=role,
                 created_at=current_time,
-                attachments=attachments
+                attachments=attachments,
+                content_tag=content_tag,
+                step_index=step_index,
+                step_text=step_text
             )
         elif role == "assistant":
             return AssistantMessage(
@@ -43,7 +50,11 @@ class MessageFactory:
                 content=content,
                 role=role,
                 created_at=current_time,
-                tool_calls=tool_calls
+                tool_calls=tool_calls,
+                content_tag=content_tag,
+                step_index=step_index,
+                step_text=step_text,
+                plan_data=plan_data
             )
         elif role == "tool":
             if not tool_call_id or not tool_call_name:
@@ -55,6 +66,9 @@ class MessageFactory:
                 tool_call_id=tool_call_id,
                 tool_call_name=tool_call_name,
                 created_at=current_time,
+                content_tag=content_tag,
+                step_index=step_index,
+                step_text=step_text
             )
         else:
             raise ValueError(f"Unsupported message role: {role}") 

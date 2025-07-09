@@ -11,12 +11,7 @@ from chatbot.tools.mcp import MCPClients, server_configs
 from chatbot.tools.python_execute import PythonExecute
 from chatbot.tools.tool_collection import ToolCollection
 from chatbot.agents.stream_event import StreamEvent, StreamEventType, ContentType
-
-# 定义状态类型
-class AgentState(TypedDict):
-    messages: Annotated[List[BaseMessage], "对话历史"]
-    iterations: Annotated[int, "迭代次数"]
-    session_id: Annotated[str, "会话ID"]
+from chatbot.agents.state import WorkflowState
 
 class StreamGraphAgent:
     # 设置最大迭代次数
@@ -104,7 +99,7 @@ class StreamGraphAgent:
     def _create_graph(self) -> StateGraph:
         logger.info("正在创建工作流图...")
         # 创建图实例
-        workflow = StateGraph(AgentState)
+        workflow = StateGraph(WorkflowState)
         
         # 添加节点
         workflow.add_node("agent", self._agent_node)
@@ -135,10 +130,10 @@ class StreamGraphAgent:
     def get_graph_state(self):
         return self.graph_state
     
-    def set_graph_state(self, state: AgentState):
+    def set_graph_state(self, state: WorkflowState):
         self.graph_state = state
     
-    def _should_use_tool(self, state: AgentState) -> str:
+    def _should_use_tool(self, state: WorkflowState) -> str:
         """决定下一步是使用工具还是结束"""
         # 检查是否达到最大迭代次数
         if state["iterations"] >= self.MAX_ITERATIONS:
@@ -152,7 +147,7 @@ class StreamGraphAgent:
             logger.debug(f"工具调用详情: {last_message.additional_kwargs.get('tool_calls')}")
         return decision
     
-    async def _agent_node(self, state: AgentState) -> AsyncGenerator[AgentState, None]:
+    async def _agent_node(self, state: WorkflowState) -> AsyncGenerator[WorkflowState, None]:
         """Agent 节点：调用模型"""
         messages = state["messages"]
         logger.info(f"执行 agent 节点 - 会话ID: {state['session_id']}, 迭代次数: {state['iterations']}")
@@ -213,7 +208,7 @@ class StreamGraphAgent:
                 "session_id": state["session_id"]
             }
 
-    async def _mcp_call_node(self, state: AgentState) -> AsyncGenerator[AgentState, None]:
+    async def _mcp_call_node(self, state: WorkflowState) -> AsyncGenerator[WorkflowState, None]:
         """MCP 调用节点：执行 MCP 工具调用"""
         messages = state["messages"]
         last_message = messages[-1]
@@ -293,7 +288,7 @@ class StreamGraphAgent:
         self.set_graph_state(new_state)
         yield new_state
 
-    async def stream_run(self, initial_state: AgentState) -> AsyncGenerator[StreamEvent, None]:
+    async def stream_run(self, initial_state: WorkflowState) -> AsyncGenerator[StreamEvent, None]:
         """流式运行 agent，返回流式事件生成器"""
         logger.info(f"开始流式运行 agent - 会话ID: {initial_state['session_id']}")
         session_id = initial_state['session_id']
