@@ -173,7 +173,7 @@ class PlanningFlow(BaseFlow):
                     timestamp=datetime.now().isoformat()
                 )
                 await self._create_initial_plan(input_text, message_context)
-                plan_text = await self._get_plan_text()
+                plan_text = await self._get_response_plan_text()
                 yield StreamEvent(
                     type=StreamEventType.CONTENT_BLOCK_DELTA,
                     data={"content_type": ContentType.PLAN_CREATE, "content":plan_text},
@@ -307,7 +307,8 @@ class PlanningFlow(BaseFlow):
                         "title": plan_data.get("title", "Untitled Plan"),
                         "step_list": plan_data.get("steps", [])
                     }
-                    self.msg_list.append(AIMessage(content=result.output, 
+                    response_plan_text = await self._get_response_plan_text()
+                    self.msg_list.append(AIMessage(content=response_plan_text, 
                                                    additional_kwargs={"content_tag": "initial_plan",
                                                                       "plan_data": meta_plan_data}))
                     logger.info(f"计划创建结果: {str(result)}")
@@ -480,6 +481,21 @@ class PlanningFlow(BaseFlow):
         except Exception as e:
             logger.error(f"获取计划时出错: {e}")
             return self._generate_plan_text_from_storage()
+        
+    async def _get_response_plan_text(self) -> str:
+        if not self.active_plan_id:
+            return ""
+        plan_data = self.planning_tool.plans.get(self.active_plan_id)
+        
+        if not plan_data:
+            return ""
+        plan_title = plan_data.get("title", "Untitled Plan")
+        response_plan_text = f"已创建规划: {plan_title}\n 步骤: \n"
+        steps = plan_data.get("steps", [])
+        for i, step in enumerate(steps):
+            response_plan_text += f"{i+1}. {step}\n"
+       
+        return response_plan_text
 
     def _generate_plan_text_from_storage(self) -> str:
         """Generate plan text directly from storage if the planning tool fails."""

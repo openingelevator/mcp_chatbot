@@ -326,15 +326,14 @@ async def plan_flow(request: ChatRequest, background_tasks: BackgroundTasks):
                         ensure_ascii=False
                     )
                     yield f"data: {event_json}\n\n"
-                
-                save_messages = agent.get_msg_list()
-                
-                save_messages[0]["attachments"] = request.attachments if request.attachments else []
-                await message_service.save_messages_batch(
-                    session_id=session_id,
-                    user_id=request.user_id,
-                    messages=save_messages
-                )
+                    if event['type'] == StreamEventType.COMPLETE:
+                        save_messages = agent.get_msg_list()
+                        save_messages[0]["attachments"] = request.attachments if request.attachments else []
+                        await message_service.save_messages_batch(
+                            session_id=session_id,
+                            user_id=request.user_id,
+                            messages=save_messages
+                        )
             except Exception as e:
                 logger.exception(f"流式处理过程中发生错误: {str(e)}")
                 error_event = json.dumps(
