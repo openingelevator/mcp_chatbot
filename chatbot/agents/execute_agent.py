@@ -301,10 +301,15 @@ class PlanExecuteAgent():
                     tool_output_json["polygons_data_file"] = tool_output_file_name
                     tool_result.output = tool_output_json
                     # logger.debug(f"工具输出: {tool_result.output}")
-                
+                    
+                if isinstance(tool_result.output, str):
+                    tool_output = tool_result.output
+                else:
+                    tool_output = json.dumps(tool_result.output)
+                    
                 # 创建工具响应消息
                 tool_message = ToolMessage(
-                    content=str(tool_result.output),
+                    content=tool_output,
                     name=tool_name,
                     tool_call_id=tool_id
                 )
