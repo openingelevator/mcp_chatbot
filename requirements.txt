@@ -31,3 +31,5 @@ opencv-python>=4.8.0
 shapely>=2.1.1
 scikit-image>=0.25.2
 scipy>=1.15.3
+biopython>=1.85
+json_repair>=0.47.6

@@ -1,4 +1,4 @@
-from typing import TypedDict, Annotated, List
+from typing import TypedDict, Annotated, List, Dict, Any
 from langchain_core.messages import BaseMessage
 from enum import Enum
 
@@ -17,3 +17,9 @@ class AgentState(str, Enum):
     FINISHED = "FINISHED"
     ERROR = "ERROR"
     
+# 定义简化的状态类型
+class MoleculeWorkflowState(WorkflowState):
+    user_input: str
+    disease: str
+    pdbs_with_requirements: List[Dict[str, Any]]
+    pdbs_with_mols: List[Dict[str, Any]]

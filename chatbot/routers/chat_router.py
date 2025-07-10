@@ -3,6 +3,8 @@ from fastapi import APIRouter, HTTPException, BackgroundTasks
 from fastapi.responses import StreamingResponse
 from loguru import logger
 from langchain_core.messages import HumanMessage
+
+from chatbot.flow_stable.workflow_test import SimpleDisease2MolWorkflow
 from ..agents.langchain_agent import LangChainAgent
 from ..agents.graph_agent import GraphAgent
 from ..agents.stream_graph_agent import StreamGraphAgent, StreamEventType
@@ -10,7 +12,7 @@ from ..models.chat_message_api import ChatRequest, ChatResponse, MCPChatResponse
 from ..services.message_service import MessageService
 from utils.api_response import ApiResponse
 from utils.message_converter import convert_messages_to_langchain, convert_langchain_to_response
-from ..agents.state import WorkflowState
+from ..agents.state import MoleculeWorkflowState, WorkflowState
 from ..flow.planning import PlanningFlow
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -362,3 +364,35 @@ async def plan_flow(request: ChatRequest, background_tasks: BackgroundTasks):
             status_code=500,
             detail=f"初始化流式对话时发生错误: {str(e)}"
         )
+        
+@router.post("/molecule_flow")
+async def molecule_flow(request: ChatRequest, background_tasks: BackgroundTasks):
+    """测试执行流程"""
+    session_id = request.session_id
+    
+    try:             
+        agent = SimpleDisease2MolWorkflow()
+        initial_state = MoleculeWorkflowState(
+            user_input=request.message_content,
+            disease="",
+            pdbs_with_requirements=[],
+            pdbs_with_mols=[],
+            messages=[HumanMessage(content=request.message_content)],
+            iterations=0,
+            session_id=session_id,
+        )
+        async def generate():
+            async for chunk in agent.run(initial_state):
+                yield f"data: {str(chunk)}\n\n"
+        
+        return StreamingResponse(
+            generate(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no"
+            }
+        )
+    except Exception as e:
+        logger.exception(f"初始化流式对话时发生错误: {str(e)}")
