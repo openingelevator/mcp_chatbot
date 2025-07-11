@@ -62,7 +62,7 @@ def convert_messages_to_langchain(messages: List[Dict[str, str]]) -> List[BaseMe
     return converted_messages
 
 
-def convert_langchain_to_response(messages: List[BaseMessage], attachments: List[Dict[str, str]] = None) -> List[Dict[str, str]]:
+def convert_langchain_to_response(messages: List[BaseMessage]) -> List[Dict[str, str]]:
     """将LangChain消息格式转换为数据库消息格式"""
     converted_messages = []
     for message in messages:
@@ -95,8 +95,6 @@ def convert_langchain_to_response(messages: List[BaseMessage], attachments: List
                 "role": "user",
                 "content": content
             }
-            if attachments is not None:
-                msg_data["attachments"] = attachments
             
             if isinstance(content, list) and len(content)>0:
                 msg_data['content'] = content[0]['text']

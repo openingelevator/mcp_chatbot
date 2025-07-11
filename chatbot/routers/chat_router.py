@@ -169,7 +169,8 @@ async def chat_with_mcp(request: ChatRequest, background_tasks: BackgroundTasks)
         
         # 准备批量保存的消息列表，去除历史消息
         result["messages"] = result["messages"][len(history_messages):]
-        messages_to_save = convert_langchain_to_response(result["messages"], request.attachments)
+        messages_to_save = convert_langchain_to_response(result["messages"])
+        messages_to_save[0]["attachments"] = request.attachments if request.attachments else []
         
         # 批量保存消息
         await message_service.save_messages_batch(
@@ -242,9 +243,8 @@ async def chat_with_mcp_stream(request: ChatRequest, background_tasks: Backgroun
                         final_state = agent.get_graph_state()
                         # 去除历史消息
                         final_state["messages"] = final_state["messages"][len(history_messages):]
-                        messages_to_save = convert_langchain_to_response(
-                            final_state["messages"], 
-                            request.attachments)
+                        messages_to_save = convert_langchain_to_response(final_state["messages"])
+                        messages_to_save[0]["attachments"] = request.attachments if request.attachments else []
                         await message_service.save_messages_batch(
                             session_id=session_id,
                             user_id=request.user_id,
