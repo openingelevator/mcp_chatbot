@@ -180,6 +180,16 @@ class PlanningFlow(BaseFlow):
                     session_id=initial_state["session_id"],
                     timestamp=datetime.now().isoformat()
                 )
+                
+                plan_data = self.planning_tool.plans[self.active_plan_id]
+                meta_plan_data = {
+                    "plan_id": plan_data.get("plan_id", ""),
+                    "title": plan_data.get("title", "Untitled Plan"),
+                    "step_list": plan_data.get("steps", [])
+                }
+                self.msg_list.append(AIMessage(content=plan_text, 
+                                                additional_kwargs={"content_tag": "initial_plan",
+                                                                    "plan_data": meta_plan_data}))
                 # Verify plan was created successfully
                 if self.active_plan_id not in self.planning_tool.plans:
                     logger.error(
@@ -271,7 +281,7 @@ class PlanningFlow(BaseFlow):
         system_message = SystemMessage(content=system_message_content)
 
         user_message = HumanMessage(content=
-            f"使用中文创建一个合理的计划，并包含明确的步骤来完成任务: {request}"
+            f"使用planning工具创建一个合理的计划，并包含明确的步骤来完成任务: {request}，备注：1. 使用中文描述计划 2. 规划时请合理利用历史上下文信息"
         )
 
         messages = message_context +[system_message, user_message] 
@@ -301,16 +311,6 @@ class PlanningFlow(BaseFlow):
                     # Execute the tool via ToolCollection instead of directly
                     result = await self.planning_tool.execute(**tool_args)
                     
-                    plan_data = self.planning_tool.plans[self.active_plan_id]
-                    meta_plan_data = {
-                        "plan_id": plan_data.get("plan_id", ""),
-                        "title": plan_data.get("title", "Untitled Plan"),
-                        "step_list": plan_data.get("steps", [])
-                    }
-                    response_plan_text = await self._get_response_plan_text()
-                    self.msg_list.append(AIMessage(content=response_plan_text, 
-                                                   additional_kwargs={"content_tag": "initial_plan",
-                                                                      "plan_data": meta_plan_data}))
                     logger.info(f"计划创建结果: {str(result)}")
                     return
 
@@ -322,8 +322,8 @@ class PlanningFlow(BaseFlow):
             **{
                 "command": "create",
                 "plan_id": self.active_plan_id,
-                "title": f"Plan for: {request[:50]}{'...' if len(request) > 50 else ''}",
-                "steps": ["Analyze request", "Execute task", "Verify results"],
+                "title": f"默认计划",
+                "steps": ["分析请求", "执行任务", "验证结果"],
             }
         )
         logger.info("默认计划创建完成")
