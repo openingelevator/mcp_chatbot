@@ -23,3 +23,4 @@ class MoleculeWorkflowState(WorkflowState):
     disease: str
     pdbs_with_requirements: List[Dict[str, Any]]
     pdbs_with_mols: List[Dict[str, Any]]
+    step_index: int

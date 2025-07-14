@@ -383,7 +383,11 @@ async def molecule_flow(request: ChatRequest, background_tasks: BackgroundTasks)
         )
         async def generate():
             async for chunk in agent.run(initial_state):
-                yield f"data: {str(chunk)}\n\n"
+                event_json = json.dumps(
+                    chunk,
+                    ensure_ascii=False
+                )
+                yield f"data: {event_json}\n\n"
         
         return StreamingResponse(
             generate(),

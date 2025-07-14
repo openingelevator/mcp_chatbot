@@ -117,7 +117,7 @@ class PlanningFlow(BaseFlow):
         logger.debug(f"已绑定{len(available_tools.tools)}个工具到 规划LLM")
         logger.info("PlanningFlow 初始化完成")
 
-    def get_msg_list(self) -> List[BaseMessage]:
+    def get_msg_list(self) -> List[Any]:
         return self.msg_list
     
     def get_executor(self, step_type: Optional[str] = None) -> PlanExecuteAgent:
