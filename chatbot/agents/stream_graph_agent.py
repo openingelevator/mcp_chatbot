@@ -5,9 +5,11 @@ from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_openai import AzureChatOpenAI
 import json
 from loguru import logger
+import os
 
 from config.settings import settings
 from chatbot.tools.mcp import MCPClients, server_configs
+from chatbot.tools.paticle_tool import ParticleTool, POLYGONS_DATA_BASE_PATH
 from chatbot.tools.python_execute import PythonExecute
 from chatbot.tools.tool_collection import ToolCollection
 from chatbot.agents.stream_event import StreamEvent, StreamEventType, ContentType
@@ -19,7 +21,10 @@ class StreamGraphAgent:
     
     def __init__(self, max_iterations: int = None):
         self.mcp_clients: MCPClients = MCPClients()
-        self.available_tools: ToolCollection = ToolCollection(PythonExecute())
+        self.available_tools: ToolCollection = ToolCollection(
+            PythonExecute(),
+            ParticleTool()
+        )
         self.connected_servers: Dict[str, str] = {}
         
         # 如果提供了自定义的最大迭代次数，则覆盖默认值
@@ -269,6 +274,19 @@ class StreamGraphAgent:
                 tool_result = await self.available_tools.execute(name=tool_name, tool_input=tool_args)
                 logger.info(f"MCP 工具 {tool_name} 调用成功")
                 logger.debug(f"工具输出: {tool_result.output}")
+                
+                if tool_name == "mcp_AI4S_get_electron_microscope_recognize":
+                    try:
+                        tool_output_json = json.loads(tool_result.output)
+                    except Exception as e:
+                        logger.exception(f"工具输出解析失败: {str(e)}")
+                        tool_output_json = {"error": str(e)}
+                        
+                    tool_output_file_name = f"{tool_id}.json"
+                    with open(os.path.join(POLYGONS_DATA_BASE_PATH, tool_output_file_name), "w") as f:
+                        json.dump(tool_output_json, f, indent=2, ensure_ascii=False)
+                    tool_output_json["polygons_data_file"] = tool_output_file_name
+                    tool_result.output = tool_output_json
                 
                 if isinstance(tool_result.output, str):
                     tool_output = tool_result.output
