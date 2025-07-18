@@ -41,11 +41,21 @@ class ParticleTool(BaseTool):
             with open(os.path.join(POLYGONS_DATA_BASE_PATH, polygons_data_json_file), "r") as f:
                 polygons_data = json.load(f)
             polygons = [particle.get("polygon") for particle in polygons_data.get("data")]
+            scale_bar = polygons_data.get("scalebar")
+            if scale_bar.get("value"):
+                scale_value = scale_bar.get("width")/scale_bar.get("value")
+            else:
+                scale_value = 1
+            scale_bar_dict = {
+                "unit": scale_bar.get("unit") if scale_bar.get("unit") is not None else "",
+                "value": scale_value
+            }
             results = []
             for i, polygon in enumerate(polygons):
                 result = self._get_particle(
                     polygon,
-                    properties_to_calculate
+                    properties_to_calculate,
+                    scale_bar_dict
                 )
                 results.append(result)
                 
@@ -57,31 +67,35 @@ class ParticleTool(BaseTool):
         self,
         polygon: List[Tuple[float, float]],
         properties_to_calculate: List[str],
+        scale_bar: Dict[str, Any]
     ) -> Dict[str, Any]:
         """计算单个粒子的属性"""
         poly = Polygon(polygon)
         result = {}
-        
         # 只计算用户请求的属性 
         if "area" in properties_to_calculate:
-            result["area"] = poly.area
+            result["area"] = {"value": poly.area/(scale_bar["value"]*scale_bar["value"]), "unit": scale_bar["unit"] + " * " + scale_bar["unit"]}
             
         if "perimeter" in properties_to_calculate:
-            result["perimeter"] = poly.length
+            result["perimeter"] = {"value": poly.length/(scale_bar["value"]), "unit": scale_bar["unit"]}
             
         if "diameter" in properties_to_calculate:
-            area = poly.area if "area" not in result else result["area"]
-            result["diameter"] = 2 * math.sqrt(area / math.pi)
+            area = poly.area
+            diameter = 2 * math.sqrt(area / math.pi)
+            result["diameter"] = {
+                "value": diameter/scale_bar["value"],
+                "unit": scale_bar["unit"]
+            }
             
         if "sphericity" in properties_to_calculate:
-            area = poly.area if "area" not in result else result["area"]
-            perimeter = poly.length if "perimeter" not in result else result["perimeter"]
+            area = poly.area
+            perimeter = poly.length
             result["sphericity"] = (4 * math.pi * area) / (perimeter**2)
             
         if "form_factor_AR" in properties_to_calculate:
             if "sphericity" not in result:
-                area = poly.area if "area" not in result else result["area"]
-                perimeter = poly.length if "perimeter" not in result else result["perimeter"]
+                area = poly.area
+                perimeter = poly.length
                 sphericity = (4 * math.pi * area) / (perimeter**2)
             else:
                 sphericity = result["sphericity"]
@@ -92,10 +106,18 @@ class ParticleTool(BaseTool):
             rotRect = cv2.minAreaRect(contour)  # type: ignore
             
             if "major_axis" in properties_to_calculate:
-                result["major_axis"] = max(rotRect[1][0], rotRect[1][1])
+                major_axis = max(rotRect[1][0], rotRect[1][1])
+                result["major_axis"] = {
+                    "value": major_axis/scale_bar["value"],
+                    "unit": scale_bar["unit"]
+                }
                 
             if "minor_axis" in properties_to_calculate:
-                result["minor_axis"] = min(rotRect[1][0], rotRect[1][1])
+                minor_axis = min(rotRect[1][0], rotRect[1][1])
+                result["minor_axis"] = {
+                    "value": minor_axis/scale_bar["value"],
+                    "unit": scale_bar["unit"]
+                }
                 
             if "aspect_ratio" in properties_to_calculate:
                 result["aspect_ratio"] = max(rotRect[1][0], rotRect[1][1]) / min(rotRect[1][0], rotRect[1][1]) if min(rotRect[1][0], rotRect[1][1]) > 0 else 0
