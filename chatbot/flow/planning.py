@@ -232,7 +232,10 @@ class PlanningFlow(BaseFlow):
                                                        step_index, 
                                                        initial_state["session_id"]):
                     yield event
-                message_context_len = len(message_context)
+                if step_count == 0:
+                    message_context_len = len(message_context) + 1
+                else:
+                    message_context_len = len(message_context)
                 update_message_context = executor.get_graph_state()["messages"]
                 save_msg_list = [msg for msg in  update_message_context[message_context_len:] if msg.type != "system"]
                 save_msg_list = convert_langchain_to_response(save_msg_list)
