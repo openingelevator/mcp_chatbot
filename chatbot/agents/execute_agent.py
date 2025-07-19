@@ -2,7 +2,7 @@ from enum import Enum
 from typing import Annotated, Dict, List, TypedDict, Any, AsyncGenerator
 from langchain_core.messages import BaseMessage, AIMessage, ToolMessage, SystemMessage
 from langgraph.graph import StateGraph, END
-from chatbot.tools.mcp import MCPClients, server_configs
+from chatbot.tools.mcp import MCPClients, load_mcp_clients, server_configs
 from chatbot.tools.tool_collection import ToolCollection
 from chatbot.tools.python_execute import PythonExecute
 from chatbot.tools.paticle_tool import ParticleTool
@@ -21,7 +21,7 @@ class PlanExecuteAgent():
     def __init__(self):
         self.MAX_ITERATIONS = 20
         self.state = AgentState.IDLE
-        self.mcp_clients: MCPClients = MCPClients()
+        self.mcp_clients: MCPClients = None
         self.available_tools: ToolCollection = ToolCollection(
             ParticleTool(), 
             PythonExecute(), 
@@ -49,30 +49,12 @@ class PlanExecuteAgent():
     async def initialize(self):
         """初始化 agent，连接到 MCP 服务器"""
         logger.info(f"正在初始化 ExecuteAgent...")
+        self.mcp_clients = await load_mcp_clients()
+        new_tools = [
+            tool for tool in self.mcp_clients.tools
+        ]
+        self.available_tools.add_tools(*new_tools)
         
-        for server_id, server_config in server_configs.items():
-            try:
-                if server_config.type == "sse":
-                    if server_config.url:
-                        await self.connect_mcp_server(server_config.url, server_id)
-                        logger.info(
-                            f"连接到mcp服务器 {server_id} 使用url {server_config.url}"
-                        )
-                elif server_config.type == "stdio":
-                    if server_config.command:
-                        await self.connect_mcp_server(
-                            server_config.command,
-                            server_id,
-                            use_stdio=True,
-                            stdio_args=server_config.args,
-                        )
-                        logger.info(
-                            f"连接到mcp服务器 {server_id} 使用命令 {server_config.command}"
-                        )
-            except Exception as e:
-                logger.error(f"连接到mcp服务器 {server_id} 失败: {e}")
-
-    
         # 绑定 MCP 工具到 LLM
         tool_schema = self.available_tools.to_params()
         self.llm_with_tools = self.llm.bind_tools(tool_schema)
@@ -80,30 +62,6 @@ class PlanExecuteAgent():
     
     def get_available_tools(self) -> ToolCollection:
         return self.available_tools
-    
-    async def connect_mcp_server(
-        self,
-        server_url: str,
-        server_id: str = "",
-        use_stdio: bool = False,
-        stdio_args: List[str] = None,
-    ) -> None:
-        """连接到 MCP 服务器并添加其工具"""
-        if use_stdio:
-            await self.mcp_clients.connect_stdio(
-                server_url, stdio_args or [], server_id
-            )
-            self.connected_servers[server_id or server_url] = server_url
-        else:
-            await self.mcp_clients.connect_sse(server_url, server_id)
-            self.connected_servers[server_id or server_url] = server_url
-
-        new_tools = [
-            tool for tool in self.mcp_clients.tools if tool.server_id == server_id
-        ]
-        self.available_tools.add_tools(*new_tools)
-        
-        
     def _create_graph(self) -> StateGraph:
         logger.info("正在创建工作流图...")
         # 创建图实例
@@ -299,6 +257,7 @@ class PlanExecuteAgent():
                     with open(os.path.join(POLYGONS_DATA_BASE_PATH, tool_output_file_name), "w") as f:
                         json.dump(tool_output_json, f, indent=2, ensure_ascii=False)
                     tool_output_json["polygons_data_file"] = tool_output_file_name
+                    
                     tool_result.output = tool_output_json
                     # logger.debug(f"工具输出: {tool_result.output}")
                     

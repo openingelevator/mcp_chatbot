@@ -223,6 +223,7 @@ class PlanningFlow(BaseFlow):
                     break
                 
                 logger.info(f"执行步骤 {self.current_step_index}: {step_info.get('text', 'Unknown step')}")
+                self.execute_agent.state = AgentState.RUNNING
                 executor = self.execute_agent
 
                 async for event in self._execute_step(executor, 

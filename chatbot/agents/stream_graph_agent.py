@@ -8,7 +8,7 @@ from loguru import logger
 import os
 
 from config.settings import settings
-from chatbot.tools.mcp import MCPClients, server_configs
+from chatbot.tools.mcp import MCPClients, load_mcp_clients, server_configs
 from chatbot.tools.paticle_tool import ParticleTool, POLYGONS_DATA_BASE_PATH
 from chatbot.tools.python_execute import PythonExecute
 from chatbot.tools.tool_collection import ToolCollection
@@ -20,12 +20,11 @@ class StreamGraphAgent:
     MAX_ITERATIONS = 10
     
     def __init__(self, max_iterations: int = None):
-        self.mcp_clients: MCPClients = MCPClients()
+        self.mcp_clients: MCPClients = None
         self.available_tools: ToolCollection = ToolCollection(
             PythonExecute(),
             ParticleTool()
         )
-        self.connected_servers: Dict[str, str] = {}
         
         # 如果提供了自定义的最大迭代次数，则覆盖默认值
         if max_iterations is not None:
@@ -49,57 +48,15 @@ class StreamGraphAgent:
     async def initialize(self):
         """初始化 agent，连接到 MCP 服务器"""
         logger.info(f"正在初始化 GraphAgent...")
-        
-        for server_id, server_config in server_configs.items():
-            try:
-                if server_config.type == "sse":
-                    if server_config.url:
-                        await self.connect_mcp_server(server_config.url, server_id)
-                        logger.info(
-                            f"连接到mcp服务器 {server_id} 使用url {server_config.url}"
-                        )
-                elif server_config.type == "stdio":
-                    if server_config.command:
-                        await self.connect_mcp_server(
-                            server_config.command,
-                            server_id,
-                            use_stdio=True,
-                            stdio_args=server_config.args,
-                        )
-                        logger.info(
-                            f"连接到mcp服务器 {server_id} 使用命令 {server_config.command}"
-                        )
-            except Exception as e:
-                logger.error(f"连接到mcp服务器 {server_id} 失败: {e}")
-
-    
+        self.mcp_clients = await load_mcp_clients()
+        new_tools = [
+            tool for tool in self.mcp_clients.tools
+        ]
+        self.available_tools.add_tools(*new_tools)
         # 绑定 MCP 工具到 LLM
         tool_schema = self.available_tools.to_params()
         self.llm_with_tools = self.llm.bind_tools(tool_schema)
         logger.info(f"已绑定 {len(tool_schema)} 个 MCP 工具到 LLM")
-        
-    async def connect_mcp_server(
-        self,
-        server_url: str,
-        server_id: str = "",
-        use_stdio: bool = False,
-        stdio_args: List[str] = None,
-    ) -> None:
-        """Connect to an MCP server and add its tools."""
-        if use_stdio:
-            await self.mcp_clients.connect_stdio(
-                server_url, stdio_args or [], server_id
-            )
-            self.connected_servers[server_id or server_url] = server_url
-        else:
-            await self.mcp_clients.connect_sse(server_url, server_id)
-            self.connected_servers[server_id or server_url] = server_url
-
-        # Update available tools with only the new tools from this server
-        new_tools = [
-            tool for tool in self.mcp_clients.tools if tool.server_id == server_id
-        ]
-        self.available_tools.add_tools(*new_tools)
     
     def _create_graph(self) -> StateGraph:
         logger.info("正在创建工作流图...")

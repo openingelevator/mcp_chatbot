@@ -42,14 +42,12 @@ class MCPClients(ToolCollection):
     """
     工具集合，连接到多个MCP服务器并通过模型上下文协议管理可用工具。
     """
-
-    sessions: Dict[str, ClientSession] = {}
-    exit_stacks: Dict[str, AsyncExitStack] = {}
-    description: str = "用于服务器交互的MCP客户端工具"
-
     def __init__(self):
         super().__init__()  # 使用空工具列表初始化
         self.name = "mcp"  # 保持名称向后兼容
+        self.sessions: Dict[str, ClientSession] = {}
+        self.exit_stacks: Dict[str, AsyncExitStack] = {}
+        self.description: str = "用于服务器交互的MCP客户端工具"
 
     async def connect_sse(self, server_url: str, server_id: str = "") -> None:
         """使用SSE传输连接到MCP服务器。"""
@@ -242,3 +240,46 @@ class MCPSettings(BaseModel):
             raise ValueError(f"加载MCP服务器配置失败: {e}")
         
 server_configs = MCPSettings.load_server_config()
+mcp_clients = MCPClients()
+
+async def initialize_mcp_clients() -> None:
+    async def connect_mcp_server(
+        server_url: str,
+        server_id: str = "",
+        use_stdio: bool = False,
+        stdio_args: List[str] = None,
+    ) -> None:
+        """连接到 MCP 服务器并添加其工具"""
+        if use_stdio:
+            await mcp_clients.connect_stdio(
+                server_url, stdio_args or [], server_id
+            )
+        else:
+            await mcp_clients.connect_sse(server_url, server_id)
+            
+    for server_id, server_config in server_configs.items():
+        try:
+            if server_config.type == "sse":
+                if server_config.url:
+                    await connect_mcp_server(server_config.url, server_id)
+                    logger.info(
+                        f"连接到mcp服务器 {server_id} 使用url {server_config.url}"
+                    )
+            elif server_config.type == "stdio":
+                if server_config.command:
+                    await connect_mcp_server(
+                        server_config.command,
+                        server_id,
+                        use_stdio=True,
+                        stdio_args=server_config.args,
+                    )
+                    logger.info(
+                        f"连接到mcp服务器 {server_id} 使用命令 {server_config.command}"
+                    )
+        except Exception as e:
+            logger.error(f"连接到mcp服务器 {server_id} 失败: {e}")
+
+async def load_mcp_clients():
+    if not mcp_clients.sessions:
+        await initialize_mcp_clients()
+    return mcp_clients
