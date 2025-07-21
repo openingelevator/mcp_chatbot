@@ -400,3 +400,109 @@ async def molecule_flow(request: ChatRequest, background_tasks: BackgroundTasks)
         )
     except Exception as e:
         logger.exception(f"初始化流式对话时发生错误: {str(e)}")
+        
+        
+@router.post("/mock_flow")
+async def mock_flow(request: ChatRequest, background_tasks: BackgroundTasks):
+    """测试执行流程"""
+    try:
+        from chatbot.agents.stream_event import StreamEvent, StreamEventType, ContentType
+        from datetime import datetime
+        import asyncio
+        mock_stream_data = []
+        with open("tests/test_data/mock_stream_data.txt", "r") as f:
+            for line in f:
+                mock_stream_data.append(line)
+                
+        with open("tests/test_data/mock_data3.json", "r") as f:
+            mock_json_data = json.load(f)
+            
+        async def generate():
+            import random
+            for data in mock_stream_data:
+                if "tool_result" in data:
+                    await asyncio.sleep(random.randint(2, 5))
+                elif "text_delta" in data:
+                    # await asyncio.sleep(random.randint(2, 4) * 0.001)
+                    pass
+                elif "plan_create" in data:
+                    await asyncio.sleep(random.randint(3, 4) * 0.1)
+                else:
+                    await asyncio.sleep(random.randint(1, 2) * 0.1)
+
+                yield data
+        
+            messages = [
+                {
+                    "role": "user",
+                    "content": f"请根据提供的分子设计流程\n 流程数据：{json.dumps(mock_json_data, indent=2, ensure_ascii=False)}\n，撰写一份结构清晰、内容完整的总结报告，报告中不要出现具体的日期与时间"
+                }
+            ]
+            prompt = "你是一位专业的人工智能化学助手"
+            
+            
+            step_start_event = StreamEvent(
+                type=StreamEventType.STEP_START,
+                data={"content_type": ContentType.STEP, "step_index": 3, "content": "汇总任务结果形成报告，给出符合条件的分子"},
+                session_id="686f30341d513a1562298e1d",
+                timestamp=datetime.now().isoformat()
+            )
+            yield f"data: {json.dumps(step_start_event, ensure_ascii=False)}\n\n"
+
+            content_block_start_event = StreamEvent(
+                type=StreamEventType.CONTENT_BLOCK_START,
+                data={"index": 13, "content_type": ContentType.CONTENT},
+                session_id="686f30341d513a1562298e1d",
+                timestamp=datetime.now().isoformat()
+            )
+            yield f"data: {json.dumps(content_block_start_event, ensure_ascii=False)}\n\n"
+            
+            async for chunk in agent.get_streaming_chat_response(
+                messages=messages,
+                prompt=prompt
+            ):
+                content_block_delta_event = StreamEvent(
+                    type=StreamEventType.CONTENT_BLOCK_DELTA,
+                    data={"index": 13, "content_type": ContentType.TEXT_DELTA, "content": chunk},
+                    session_id="686f30341d513a1562298e1d",
+                    timestamp=datetime.now().isoformat()
+                )
+                yield f"data: {json.dumps(content_block_delta_event, ensure_ascii=False)}\n\n"
+                
+            content_block_end_event = StreamEvent(
+                type=StreamEventType.CONTENT_BLOCK_STOP,
+                data={"index": 13, "content_type": ContentType.CONTENT},
+                session_id="686f30341d513a1562298e1d",
+                timestamp=datetime.now().isoformat()
+            )
+            yield f"data: {json.dumps(content_block_end_event, ensure_ascii=False)}\n\n"
+            
+            step_end_event = StreamEvent(
+                type=StreamEventType.STEP_END,
+                data={"content_type": ContentType.STEP, "step_index": 3, "content": "总结报告"},
+                session_id="686f30341d513a1562298e1d",
+                timestamp=datetime.now().isoformat()
+            )
+            yield f"data: {json.dumps(step_end_event, ensure_ascii=False)}\n\n"
+            
+            complete_event = StreamEvent(
+                type=StreamEventType.COMPLETE,
+                data={"content_type": ContentType.CONTENT},
+                session_id="686f30341d513a1562298e1d",
+                timestamp=datetime.now().isoformat()
+            )
+            yield f"data: {json.dumps(complete_event, ensure_ascii=False)}\n\n"
+            
+        return StreamingResponse(
+            generate(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no"
+            }
+        )
+    except Exception as e:
+        logger.exception(f"初始化流式对话时发生错误: {str(e)}")
+        
+        
