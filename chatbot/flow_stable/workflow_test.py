@@ -1,4 +1,3 @@
-import asyncio
 from typing import AsyncGenerator, Any
 from langgraph.graph import StateGraph, END
 from chatbot.flow_stable.disease2pdb import analyze_ligand_requirements_with_llm, analyze_pdbs_with_llm, retrieve_targets_from_disease
@@ -8,65 +7,7 @@ from chatbot.agents.state import MoleculeWorkflowState as WorkflowState
 from chatbot.agents.stream_event import StreamEvent, StreamEventType, ContentType
 from datetime import datetime
 from loguru import logger
-import json
-
-async def generate_content_block(state: WorkflowState, text_content: str = None, tool_content: dict = None) -> AsyncGenerator[StreamEvent, None]:
-    yield StreamEvent(
-        type=StreamEventType.CONTENT_BLOCK_START,
-        data={"index": state["iterations"], "content_type": ContentType.CONTENT},
-        session_id=state["session_id"],
-        timestamp=datetime.now().isoformat()
-    )
-    if text_content:
-        yield StreamEvent(
-            type=StreamEventType.CONTENT_BLOCK_DELTA,
-            data={"index": state["iterations"], "content_type": ContentType.TEXT_DELTA, "content": text_content},
-            session_id=state["session_id"],
-            timestamp=datetime.now().isoformat()
-        )
-        
-    if tool_content:
-        yield StreamEvent(
-            type=StreamEventType.CONTENT_BLOCK_DELTA,
-            data={"index": state["iterations"], "content_type": ContentType.INPUT_JSON_DELTA, 
-                  "tool_name": tool_content.get("name", ""),
-                  "tool_id": tool_content.get("tool_call_id", ""),
-                  "input_json": json.dumps(tool_content.get("input_json", ""), ensure_ascii=False)},
-            session_id=state["session_id"],
-            timestamp=datetime.now().isoformat()
-        )
-    yield StreamEvent(  
-        type=StreamEventType.CONTENT_BLOCK_STOP,
-        data={"index": state["iterations"], "content_type": ContentType.CONTENT},
-        session_id=state["session_id"],
-        timestamp=datetime.now().isoformat()
-    )
-
-async def generate_tool_block(state: WorkflowState, tool_name: str, tool_result: Any, tool_call_id: str) -> AsyncGenerator[StreamEvent, None]:
-    yield StreamEvent(
-        type=StreamEventType.TOOL_START,
-        data={"index": state["iterations"], "content_type": ContentType.TOOL},
-        session_id=state["session_id"],
-        timestamp=datetime.now().isoformat()
-    )
-    yield StreamEvent(
-        type=StreamEventType.TOOL_RESULT,
-        data={"index": state["iterations"], 
-              "content_type": ContentType.TOOL_CALL, 
-              "tool_result": {
-                "name": tool_name,
-                "tool_call_id": tool_call_id,
-                "content": tool_result
-            }},
-        session_id=state["session_id"],
-        timestamp=datetime.now().isoformat()
-    )
-    yield StreamEvent(
-        type=StreamEventType.TOOL_END,
-        data={"index": state["iterations"], "content_type": ContentType.TOOL},
-        session_id=state["session_id"],
-        timestamp=datetime.now().isoformat()
-    )
+from utils.stream_block_generator import generate_content_block, generate_tool_block
 
 # 定义节点函数
 async def extract_disease(state: WorkflowState) -> AsyncGenerator[WorkflowState,None]:
@@ -232,35 +173,15 @@ async def generate_and_optimize_molecules(state: WorkflowState) -> AsyncGenerato
         yield event
     
     state["iterations"] += 1
-    yield StreamEvent(
-        type=StreamEventType.TOOL_START,
-        data={"index": state["iterations"], "content_type": ContentType.TOOL},
-        session_id=state["session_id"],
-        timestamp=datetime.now().isoformat()
-    )
+    
     async for chunk in optimize_molecules_for_pdbs(pdbs_with_requirements, disease_name=disease):
         if chunk.get("status") == "final":
             pdbs_with_mols = chunk.get("results", [])
-        elif chunk.get("status") == "partial":
-            pdb_with_mols = chunk.get("result", [])
-            yield StreamEvent(
-                type=StreamEventType.TOOL_RESULT,
-                data={"index": state["iterations"], "content_type": ContentType.TOOL_CALL, 
-                      "tool_result": {
-                        "name": "optimize_molecules_for_pdbs",
-                        "tool_call_id": "call_optimize_molecules_for_pdbs",
-                        "content": pdb_with_mols
-                      }},
-                session_id=state["session_id"],
-                timestamp=datetime.now().isoformat()
-            )
+            
+    async for event in generate_tool_block(state, "optimize_molecules_for_pdbs", 
+                                            pdbs_with_mols, "call_optimize_molecules_for_pdbs"):
+        yield event
     logger.info("为PDB生成并优化分子完成")
-    yield StreamEvent(
-        type=StreamEventType.TOOL_END,
-        data={"index": state["iterations"], "content_type": ContentType.TOOL},
-        session_id=state["session_id"],
-        timestamp=datetime.now().isoformat()
-    )
     
     yield StreamEvent(
         type=StreamEventType.STEP_END,
@@ -281,12 +202,14 @@ async def final_answer(state: WorkflowState) -> AsyncGenerator[WorkflowState, No
     user_input = state["user_input"]
     disease = state["disease"]
     pdbs_with_requirements = state["pdbs_with_requirements"]
+    pdbs_with_mols = state["pdbs_with_mols"]
     logger.info("总结报告")
     prompt = f"""
-    你是一个智能助手，你的任务是根据用户输入、推荐的PDB和配体要求，总结上述的分子优化过程，形成一个研究报告。
+    你是一个化学分子任务助手，你的任务是根据用户输入、推荐的PDB和配体要求，总结上述的分子优化过程，形成一个研究报告。
     用户输入：{user_input}
     疾病名称：{disease}
     推荐的PDB和配体要求：{pdbs_with_requirements}
+    优化的分子：{pdbs_with_mols}   
     """
     llm = APIModel()
     yield StreamEvent(
@@ -328,13 +251,14 @@ def create_simple_workflow_graph():
     # 添加前三个节点
     graph.add_node("extract_disease", extract_disease)
     graph.add_node("get_pdbs_and_requirements", get_pdbs_and_requirements)
-    graph.add_node("generate_and_optimize_molecules", generate_and_optimize_molecules)
+    # graph.add_node("generate_and_optimize_molecules", generate_and_optimize_molecules)
     graph.add_node("final_answer", final_answer)
     
     # 设置边
     graph.add_edge("extract_disease", "get_pdbs_and_requirements")
-    graph.add_edge("get_pdbs_and_requirements", "generate_and_optimize_molecules")
-    graph.add_edge("generate_and_optimize_molecules", "final_answer")
+    # graph.add_edge("get_pdbs_and_requirements", "generate_and_optimize_molecules")
+    # graph.add_edge("generate_and_optimize_molecules", "final_answer")
+    graph.add_edge("get_pdbs_and_requirements", "final_answer")
     graph.add_edge("final_answer", END)
     
     # 设置入口
