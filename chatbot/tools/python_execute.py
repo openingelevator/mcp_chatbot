@@ -44,7 +44,7 @@ class PythonExecute(BaseTool):
         """执行提供的Python代码，带有超时限制。"""
 
         with multiprocessing.Manager() as manager:
-            result = manager.dict({"observation": "", "success": False})
+            result = manager.dict({"code": code,"observation": "", "success": False})
             if isinstance(__builtins__, dict):
                 safe_globals = {"__builtins__": __builtins__}
             else:
