@@ -227,6 +227,17 @@ async def get_electron_microscope_recognize(img_url: str):
     ) as proxy:
         bin_img = xmlrpc.client.Binary(img_data)
         ret = proxy.run_single(bin_img, filename, "model_general", "GPU", False)
+        recognize_results = ret.get("data")
+        for i, particle in enumerate(recognize_results):
+            points = [(point[0], point[1]) for point in particle.get('polygon')]
+            poly = Polygon(points)
+            simplified_poly = poly.simplify(tolerance=0.7)
+            
+            # 获取简化后点的坐标
+            simplified_coords = list(simplified_poly.exterior.coords)[:-1]  # 移除重复的首尾点
+            simplified_list = [[x, y] for x, y in simplified_coords]
+            ret["data"][i]["polygon"] = simplified_list
+            
         return ret
 
 
