@@ -165,26 +165,22 @@ async def chat_with_mcp(request: ChatRequest, background_tasks: BackgroundTasks)
             iterations=0,
             session_id=session_id
         )
-        result = await agent.run(initial_state)
+        result = await agent.execute(initial_state)
         
         # 准备批量保存的消息列表，去除历史消息
-        result["messages"] = result["messages"][len(history_messages):]
-        messages_to_save = convert_langchain_to_response(result["messages"])
-        messages_to_save[0]["attachments"] = request.attachments if request.attachments else []
+        save_messages = agent.get_msg_list()
+        save_messages[0]["attachments"] = request.attachments if request.attachments else []
         
         # 批量保存消息
         await message_service.save_messages_batch(
             session_id=session_id,
             user_id=request.user_id,
-            messages=messages_to_save
+            messages=save_messages
         )
-        
-        # 注册清理任务
-        # background_tasks.add_task(agent.cleanup)
         
         return  ApiResponse.success(data=MCPChatResponse(
             iterations=result["iterations"],
-            messages=messages_to_save
+            messages=save_messages
         ))
         
     except Exception as e:
@@ -232,7 +228,7 @@ async def chat_with_mcp_stream(request: ChatRequest, background_tasks: Backgroun
         async def generate():
             try:
                 # 流式运行agent
-                async for event in agent.stream_run(initial_state):
+                async for event in agent.execute(initial_state):
                     # 将事件转换为JSON字符串
                     event_json = json.dumps(
                         event,
@@ -240,19 +236,14 @@ async def chat_with_mcp_stream(request: ChatRequest, background_tasks: Backgroun
                     )
                     yield f"data: {event_json}\n\n"
                     if event['type'] == StreamEventType.COMPLETE:
-                        final_state = agent.get_graph_state()
-                        # 去除历史消息
-                        final_state["messages"] = final_state["messages"][len(history_messages):]
-                        messages_to_save = convert_langchain_to_response(final_state["messages"])
-                        messages_to_save[0]["attachments"] = request.attachments if request.attachments else []
+                        save_messages = agent.get_msg_list()
+                        save_messages[0]["attachments"] = request.attachments if request.attachments else []
                         await message_service.save_messages_batch(
                             session_id=session_id,
                             user_id=request.user_id,
-                            messages=messages_to_save
+                            messages=save_messages
                         )
                 
-                # 清理资源
-                # background_tasks.add_task(agent.cleanup)
                 
             except Exception as e:
                 logger.exception(f"流式处理过程中发生错误: {str(e)}")
@@ -264,9 +255,6 @@ async def chat_with_mcp_stream(request: ChatRequest, background_tasks: Backgroun
                     ensure_ascii=False
                 )
                 yield f"data: {error_event}\n\n"
-                
-                # 发生错误时也需要清理资源
-                # background_tasks.add_task(agent.cleanup)
         
         return StreamingResponse(
             generate(),
@@ -279,9 +267,6 @@ async def chat_with_mcp_stream(request: ChatRequest, background_tasks: Backgroun
         )
     except Exception as e:
         logger.exception(f"初始化流式对话时发生错误: {str(e)}")
-        # 如果发生错误，清理 agent
-        # if 'agent' in locals():
-            # await agent.cleanup()
         raise HTTPException(
             status_code=500,
             detail=f"初始化流式对话时发生错误: {str(e)}"
@@ -295,7 +280,6 @@ async def plan_flow(request: ChatRequest, background_tasks: BackgroundTasks):
     session_id = request.session_id
     
     try:             
-        # 获取 StreamGraphAgent 实例
         agent = PlanningFlow()
         await agent.initialize()
         

@@ -1,4 +1,4 @@
-from typing import Dict, List, TypedDict, Annotated, AsyncGenerator
+from typing import Any, Dict, List, TypedDict, Annotated, AsyncGenerator
 from datetime import datetime
 from langgraph.graph import StateGraph, END
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
@@ -14,6 +14,7 @@ from chatbot.tools.python_execute import PythonExecute
 from chatbot.tools.tool_collection import ToolCollection
 from chatbot.agents.stream_event import StreamEvent, StreamEventType, ContentType
 from chatbot.agents.state import WorkflowState
+from utils.message_converter import convert_langchain_to_response
 
 class StreamGraphAgent:
     # 设置最大迭代次数
@@ -44,6 +45,7 @@ class StreamGraphAgent:
         self.workflow = self._create_graph()
         
         self.graph_state = None
+        self.msg_list = []
         
     async def initialize(self):
         """初始化 agent，连接到 MCP 服务器"""
@@ -94,6 +96,9 @@ class StreamGraphAgent:
     
     def set_graph_state(self, state: WorkflowState):
         self.graph_state = state
+        
+    def get_msg_list(self) -> List[Any]:
+        return self.msg_list
     
     def _should_use_tool(self, state: WorkflowState) -> str:
         """决定下一步是使用工具还是结束"""
@@ -309,11 +314,11 @@ class StreamGraphAgent:
         self.set_graph_state(new_state)
         yield new_state
 
-    async def stream_run(self, initial_state: WorkflowState) -> AsyncGenerator[StreamEvent, None]:
+    async def execute(self, initial_state: WorkflowState) -> AsyncGenerator[StreamEvent, None]:
         """流式运行 agent，返回流式事件生成器"""
         logger.info(f"开始流式运行 agent - 会话ID: {initial_state['session_id']}")
         session_id = initial_state['session_id']
-        
+        history_messages_len = len(initial_state["messages"]) - 1
         # 发送开始事件
         start_event = StreamEvent(
             type=StreamEventType.START,
@@ -338,6 +343,8 @@ class StreamGraphAgent:
                                         
             # 发送完成事件
             logger.info(f"Agent流式运行完成 - 会话ID: {session_id}")
+            save_msg_list = convert_langchain_to_response(self.graph_state["messages"][history_messages_len:])
+            self.msg_list.extend(save_msg_list)
             yield StreamEvent(
                 type=StreamEventType.COMPLETE,
                 data={"content_type": ContentType.CONTENT},

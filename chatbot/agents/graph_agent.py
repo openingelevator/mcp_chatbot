@@ -13,6 +13,7 @@ from chatbot.tools.python_execute import PythonExecute
 from chatbot.tools.tool_collection import ToolCollection
 from config.settings import settings
 from chatbot.agents.state import WorkflowState
+from utils.message_converter import convert_langchain_to_response
 
 class GraphAgent:
     # 设置最大迭代次数
@@ -36,6 +37,7 @@ class GraphAgent:
         
         # 创建图
         self.workflow = self._create_graph()
+        self.msg_list = []
         
     async def initialize(self):
         """初始化 agent，连接到 MCP 服务器"""
@@ -80,7 +82,8 @@ class GraphAgent:
         logger.info("工作流图创建完成")
         
         return workflow.compile()
-    
+    def get_msg_list(self) -> List[Any]:
+        return self.msg_list
     def _should_use_tool(self, state: WorkflowState) -> str:
         """决定下一步是使用工具还是结束"""
         # 检查是否达到最大迭代次数
@@ -208,9 +211,10 @@ class GraphAgent:
         logger.debug(f"MCP 调用节点完成 - 迭代次数: {new_state['iterations']}")
         return new_state
     
-    async def run(self, initial_state: WorkflowState) -> Dict[str, Any]:
+    async def execute(self, initial_state: WorkflowState) -> Dict[str, Any]:
         """运行 agent"""
         session_id = initial_state['session_id']
+        history_messages_len = len(initial_state["messages"]) - 1
         logger.info(f"开始新的会话 - 会话ID: {session_id}")
         
         try:
@@ -231,6 +235,8 @@ class GraphAgent:
                 response = "没有生成有效响应"
             
             logger.info(f"会话 {session_id} 完成")
+            save_msg_list = convert_langchain_to_response(final_state["messages"][history_messages_len:])
+            self.msg_list.extend(save_msg_list)
             return {
                 "session_id": session_id,
                 "iterations": final_state["iterations"],

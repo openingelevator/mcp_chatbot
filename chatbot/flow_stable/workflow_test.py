@@ -251,14 +251,13 @@ def create_simple_workflow_graph():
     # 添加前三个节点
     graph.add_node("extract_disease", extract_disease)
     graph.add_node("get_pdbs_and_requirements", get_pdbs_and_requirements)
-    # graph.add_node("generate_and_optimize_molecules", generate_and_optimize_molecules)
+    graph.add_node("generate_and_optimize_molecules", generate_and_optimize_molecules)
     graph.add_node("final_answer", final_answer)
     
     # 设置边
     graph.add_edge("extract_disease", "get_pdbs_and_requirements")
-    # graph.add_edge("get_pdbs_and_requirements", "generate_and_optimize_molecules")
-    # graph.add_edge("generate_and_optimize_molecules", "final_answer")
-    graph.add_edge("get_pdbs_and_requirements", "final_answer")
+    graph.add_edge("get_pdbs_and_requirements", "generate_and_optimize_molecules")
+    graph.add_edge("generate_and_optimize_molecules", "final_answer")
     graph.add_edge("final_answer", END)
     
     # 设置入口

@@ -1,6 +1,8 @@
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional, List, Union
 import json
 from loguru import logger
+
+from chatbot.agents.stream_graph_agent import StreamGraphAgent
 
 from .llm_agent import BaseLLMAgent, load_by_type, LLMType
 from .graph_agent import GraphAgent
@@ -15,7 +17,7 @@ class AgentRouter:
     def __init__(self):
         """初始化AgentRouter"""
         self.llm_agent: Optional[BaseLLMAgent] = None
-        self.graph_agent: Optional[GraphAgent] = None
+        self.stream_graph_agent: Optional[StreamGraphAgent] = None
         self.planning_flow: Optional[PlanningFlow] = None
         self.llm_type: LLMType = 'GPT'
         self.initialized_agents = set()
@@ -42,8 +44,8 @@ class AgentRouter:
         """按需初始化Graph Agent"""
         if "graph_agent" not in self.initialized_agents:
             logger.info("正在初始化Graph Agent...")
-            self.graph_agent = GraphAgent()
-            await self.graph_agent.initialize()
+            self.stream_graph_agent = StreamGraphAgent()
+            await self.stream_graph_agent.initialize()
             self.initialized_agents.add("graph_agent")
             logger.info("Graph Agent初始化完成")
     
@@ -56,8 +58,8 @@ class AgentRouter:
             self.initialized_agents.add("planning_flow")
             logger.info("Planning Flow初始化完成")
     
-    async def route(self, query: str) -> str:
-        """使用LLM根据用户查询选择合适的agent或flow"""
+    async def route(self, query: str) -> Union[StreamGraphAgent, PlanningFlow]:
+        """使用LLM根据用户查询选择合适的agent或flow，并返回实例"""
         # 确保LLM Agent已初始化
         if not self.llm_agent:
             await self.initialize(self.llm_type)
@@ -83,45 +85,24 @@ class AgentRouter:
         # 调用LLM进行路由决策
         response = await self.llm_agent.get_chat_response(messages, "")
         
-        # 规范化响应
         if response:
             response = response.strip().lower()
-            
+        
         # 验证响应是否为有效的agent/flow名称
         if response not in self.agent_infos:
             logger.warning(f"LLM返回了无效的agent名称: {response}，默认使用graph_agent")
-            return "graph_agent"
-            
-        logger.info(f"路由决策：将查询'{query}'路由到{response}处理")
-        return response
-    
-    async def init_agent_or_flow(self, name: str) -> Any:
-        """获取指定名称的agent或flow实例，如果尚未初始化则先初始化"""
-        if name == "graph_agent":
-            # 按需初始化Graph Agent
-            await self._initialize_graph_agent()
-        elif name == "planning_flow":
-            # 按需初始化Planning Flow
-            await self._initialize_planning_flow()
-        else:
-            logger.warning(f"未找到名为{name}的agent或flow，使用默认的graph_agent")
-            # 按需初始化Graph Agent
-            await self._initialize_graph_agent()
-    
-    async def process_query(self, query: str, session_id: str, **kwargs) -> Any:
-        """处理用户查询"""
-        # 使用LLM路由到合适的agent或flow
-        agent_name = await self.route(query)
-        await self.init_agent_or_flow(agent_name)
-        logger.info(f"使用{agent_name}处理查询，会话ID：{session_id}")
+            response = "graph_agent"
         
-        # 根据不同agent/flow类型调用不同的处理方法
-        initial_state = {
-                "messages": [HumanMessage(content=query)],
-                "iterations": 0,
-                "session_id": session_id
-        }
-        if agent_name == "graph_agent":
-            return await self.graph_agent.run(initial_state)
-        elif agent_name == "planning_flow":
-            return await self.planning_flow.execute(initial_state)
+        logger.info(f"路由决策：将查询'{query}'路由到{response}处理")
+        
+        # 根据响应初始化并返回对应的agent
+        if response == "graph_agent":
+            await self._initialize_graph_agent()
+            return self.stream_graph_agent
+        elif response == "planning_flow":
+            await self._initialize_planning_flow()
+            return self.planning_flow
+        else:
+            # 默认情况，返回graph_agent
+            await self._initialize_graph_agent()
+            return self.stream_graph_agent
