@@ -1,9 +1,11 @@
 import json
+from typing import Tuple
 from fastapi import APIRouter, HTTPException, BackgroundTasks
 from fastapi.responses import StreamingResponse
 from loguru import logger
 from langchain_core.messages import HumanMessage
 
+from chatbot.agents.agent_router import AgentRouter
 from chatbot.flow_stable.workflow_test import SimpleDisease2MolWorkflow
 from ..agents.langchain_agent import LangChainAgent
 from ..agents.graph_agent import GraphAgent
@@ -192,6 +194,36 @@ async def chat_with_mcp(request: ChatRequest, background_tasks: BackgroundTasks)
             detail=f"处理请求时发生错误: {str(e)}"
         )
 
+async def generate(request: ChatRequest, initial_state: WorkflowState, agent: Tuple[PlanningFlow, StreamGraphAgent]):
+    try:
+        # 流式运行agent
+        session_id = request.session_id
+        async for event in agent.execute(initial_state):
+            # 将事件转换为JSON字符串
+            event_json = json.dumps(
+                event,
+                ensure_ascii=False
+            )
+            yield f"data: {event_json}\n\n"
+            if event['type'] == StreamEventType.COMPLETE:
+                save_messages = agent.get_msg_list()
+                save_messages[0]["attachments"] = request.attachments if request.attachments else []
+                await message_service.save_messages_batch(
+                    session_id=session_id,
+                    user_id=request.user_id,
+                    messages=save_messages
+                )
+    except Exception as e:
+        logger.exception(f"流式处理过程中发生错误: {str(e)}")
+        error_event = json.dumps(
+            {
+                "type": "error",
+                "data": str(e)
+            },
+            ensure_ascii=False
+        )
+        yield f"data: {error_event}\n\n"
+
 @router.post("/stream/mcp")
 async def chat_with_mcp_stream(request: ChatRequest, background_tasks: BackgroundTasks):
     """使用 MCP 工具进行流式对话"""
@@ -225,39 +257,9 @@ async def chat_with_mcp_stream(request: ChatRequest, background_tasks: Backgroun
             session_id=session_id
         )
         agent.set_graph_state(initial_state)
-        async def generate():
-            try:
-                # 流式运行agent
-                async for event in agent.execute(initial_state):
-                    # 将事件转换为JSON字符串
-                    event_json = json.dumps(
-                        event,
-                        ensure_ascii=False
-                    )
-                    yield f"data: {event_json}\n\n"
-                    if event['type'] == StreamEventType.COMPLETE:
-                        save_messages = agent.get_msg_list()
-                        save_messages[0]["attachments"] = request.attachments if request.attachments else []
-                        await message_service.save_messages_batch(
-                            session_id=session_id,
-                            user_id=request.user_id,
-                            messages=save_messages
-                        )
-                
-                
-            except Exception as e:
-                logger.exception(f"流式处理过程中发生错误: {str(e)}")
-                error_event = json.dumps(
-                    {
-                        "type": "error",
-                        "data": str(e)
-                    },
-                    ensure_ascii=False
-                )
-                yield f"data: {error_event}\n\n"
         
         return StreamingResponse(
-            generate(),
+            generate(request, initial_state, agent),
             media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",
@@ -302,38 +304,9 @@ async def plan_flow(request: ChatRequest, background_tasks: BackgroundTasks):
             iterations=0,
             session_id=session_id
         )
-        async def generate():
-            try:
-                # 流式运行agent
-                async for event in agent.execute(initial_state):
-                    # 将事件转换为JSON字符串
-                    event_json = json.dumps(
-                        event,
-                        ensure_ascii=False
-                    )
-                    yield f"data: {event_json}\n\n"
-                    if event['type'] == StreamEventType.COMPLETE:
-                        save_messages = agent.get_msg_list()
-                        save_messages[0]["attachments"] = request.attachments if request.attachments else []
-                        await message_service.save_messages_batch(
-                            session_id=session_id,
-                            user_id=request.user_id,
-                            messages=save_messages
-                        )
-            except Exception as e:
-                logger.exception(f"流式处理过程中发生错误: {str(e)}")
-                error_event = json.dumps(
-                    {
-                        "type": "error",
-                        "data": str(e)
-                    },
-                    ensure_ascii=False
-                )
-                yield f"data: {error_event}\n\n"
-                
-        
+
         return StreamingResponse(
-            generate(),
+            generate(request, initial_state, agent),
             media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",
@@ -384,3 +357,48 @@ async def molecule_flow(request: ChatRequest, background_tasks: BackgroundTasks)
         )
     except Exception as e:
         logger.exception(f"初始化流式对话时发生错误: {str(e)}")
+
+
+@router.post("/agent_flow")
+async def agent_flow(request: ChatRequest):
+    session_id = request.session_id
+    try:
+        agent_router = AgentRouter()
+       
+        agent = await agent_router.route(request.message_content)
+        # 准备初始状态
+        logger.info(f"开始处理会话 {session_id} 的流式请求")
+        history_messages = await message_service.get_history_messages(session_id)
+        logger.info(f"历史消息数: {len(history_messages)}")
+        user_query = {
+                "role": "user",
+                "content": request.message_content
+        }
+        if request.attachments:
+            user_query["attachments"] = request.attachments
+            
+        messages = history_messages + [user_query]
+        messages = convert_messages_to_langchain(messages)
+        logger.info(f"messages: {messages}")
+        initial_state = WorkflowState(
+            messages=messages,
+            iterations=0,
+            session_id=session_id
+        )                
+        
+        return StreamingResponse(
+            generate(request, initial_state, agent),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no"
+            }
+        )
+    except Exception as e:
+        logger.exception(f"初始化流式对话时发生错误: {str(e)}")
+        
+        raise HTTPException(
+            status_code=500,
+            detail=f"初始化流式对话时发生错误: {str(e)}"
+        )

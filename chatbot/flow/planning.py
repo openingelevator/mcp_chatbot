@@ -358,17 +358,8 @@ class PlanningFlow(BaseFlow):
                     status = step_statuses[i]
 
                 if status in PlanStepStatus.get_active_statuses():
-                    # Extract step type/category if available
                     step_info = {"text": step}
 
-                    # Try to extract step type from the text (e.g., [SEARCH] or [CODE])
-                    # import re
-
-                    # type_match = re.search(r"\[([A-Z_]+)\]", step)
-                    # if type_match:
-                    #     step_info["type"] = type_match.group(1).lower()
-
-                    # Mark current step as in_progress
                     try:
                         await self.planning_tool.execute(
                             command="mark_step",
