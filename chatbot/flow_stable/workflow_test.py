@@ -329,7 +329,7 @@ class SimpleDisease2MolWorkflow:
             logger.error(f"工作流执行错误: {e}")
             yield StreamEvent(
                 type=StreamEventType.ERROR,
-                data={"content_type": ContentType.ERROR, "content": str(e)},
+                data={"content_type": ContentType.CONTENT, "content": str(e)},
                 session_id=initial_state["session_id"],
                 timestamp=datetime.now().isoformat()
             )

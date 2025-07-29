@@ -72,8 +72,6 @@ class APIModel:
                     # 执行异步请求
                     response = await client.chat.completions.create(**params)
                     
-                    elapsed_time = time.time() - start_time
-                    # print(f"请求耗时: {elapsed_time:.2f} 秒")  # 打印耗时
                     return response if stream else response.choices[0].message.content
                 except Exception as e:
                     print(f"Request failed (attempt {attempts + 1}/{max_retries}): {e}")
@@ -82,10 +80,7 @@ class APIModel:
         raise Exception("All models failed after maximum retries.")
 
 
-    # 单条消息请求
-    # async def chat(self, text, temperature=1):
-    #     response = await self.request_with_fallback(text, temperature=temperature)
-    #     return response
+    
     async def chat(self, text, temperature=1):
         response = await self.request_with_fallback(text, temperature=temperature)
         while not response:  # 如果 response 为空，继续调用直到获取有效值

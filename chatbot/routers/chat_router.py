@@ -6,6 +6,7 @@ from loguru import logger
 from langchain_core.messages import HumanMessage
 
 from chatbot.agents.agent_router import AgentRouter
+from chatbot.flow_stable.workflow_func import OPVMolWorkflow
 from chatbot.flow_stable.workflow_test import SimpleDisease2MolWorkflow
 from ..agents.langchain_agent import LangChainAgent
 from ..agents.graph_agent import GraphAgent
@@ -14,127 +15,12 @@ from ..models.chat_message_api import ChatRequest, ChatResponse, MCPChatResponse
 from ..services.message_service import MessageService
 from utils.api_response import ApiResponse
 from utils.message_converter import convert_messages_to_langchain, convert_langchain_to_response
-from ..agents.state import MoleculeWorkflowState, WorkflowState
+from ..agents.state import MoleculeWorkflowState, OPVWorkflowState, WorkflowState
 from ..flow.planning import PlanningFlow
 
 router = APIRouter(prefix="/chat", tags=["chat"])
-agent = LangChainAgent()
 message_service = MessageService()
 system_prompt = 'You are a helpful assistant.'
-
-@router.post("/stream")
-async def chat_stream(request: ChatRequest):
-    """流式聊天接口"""
-    try:
-        # 获取历史消息
-        history_messages = await message_service.get_history_messages(request.session_id)
-        
-        messages = history_messages + [
-            {
-                "role": "user",
-                "content": request.message_content
-            }
-        ]
-        logger.info(f"历史消息数: {len(history_messages)}")
-        # 用于收集完整的AI生成内容
-        full_response = []
-        
-        async def generate():
-            try:
-                async for chunk in agent.get_streaming_chat_response(
-                    messages=messages,
-                    prompt=system_prompt
-                ):
-                    if chunk:
-                        full_response.append(chunk)
-                        content = json.dumps(
-                            {
-                                "type": "text",
-                                "content": chunk
-                            },
-                            ensure_ascii=False
-                        )
-                        yield f"data: {content}\n\n"
-                
-                # 在流式输出完成后保存消息
-                complete_response = "".join(full_response)
-                # logger.info(f"complete_response: {complete_response}")
-                
-                # 批量保存用户消息和AI回复
-                messages_to_save = [
-                    {
-                        "role": "user",
-                        "content": request.message_content
-                    },
-                    {
-                        "role": "assistant",
-                        "content": complete_response
-                    }
-                ]
-                
-                await message_service.save_messages_batch(
-                    session_id=request.session_id,
-                    user_id=request.user_id,
-                    messages=messages_to_save
-                )
-            except Exception as e:
-                logger.exception(e)
-                yield f"data: Error: {str(e)}\n\n"
-        
-        return StreamingResponse(
-            generate(),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "Connection": "keep-alive",
-                "X-Accel-Buffering": "no"
-            }
-        )
-    except Exception as e:
-        logger.exception(e)
-        raise HTTPException(status_code=500, detail=str(e))
-
-@router.post("", response_model=ApiResponse[ChatResponse])
-async def chat(request: ChatRequest):
-    """非流式聊天接口"""
-    try:
-        # 获取历史消息
-        history_messages = await message_service.get_history_messages(request.session_id)
-        
-        messages = history_messages + [
-            {
-                "role": "user",
-                "content": request.message_content
-            }
-        ]
-        logger.info(f"历史消息数: {len(history_messages)}")
-        response = await agent.get_chat_response(
-            messages=messages,
-            prompt=system_prompt
-        )
-        
-        # 批量保存用户消息和AI回复
-        messages_to_save = [
-            {
-                "role": "user",
-                "content": request.message_content
-            },
-            {
-                "role": "assistant",
-                "content": response
-            }
-        ]
-        
-        await message_service.save_messages_batch(
-            session_id=request.session_id,
-            user_id=request.user_id,
-            messages=messages_to_save
-        )
-        
-        return ApiResponse.success(data=ChatResponse(response=response), msg="聊天成功")
-    except Exception as e:
-        logger.exception(e)
-        raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/mcp", response_model=ApiResponse[MCPChatResponse])
 async def chat_with_mcp(request: ChatRequest, background_tasks: BackgroundTasks):
@@ -402,3 +288,43 @@ async def agent_flow(request: ChatRequest):
             status_code=500,
             detail=f"初始化流式对话时发生错误: {str(e)}"
         )
+        
+@router.post("/func_mol_flow")
+async def func_mol_flow(request: ChatRequest):
+    """测试执行流程"""
+    session_id = request.session_id
+    
+    try:             
+        agent = OPVMolWorkflow()
+        initial_state = OPVWorkflowState(
+            user_input=request.message_content,
+            molecule_requirements={},
+            similar_molecules=[],
+            filtered_molecules={},
+            predicted_properties=[],
+            selected_molecules=[],
+            generated_molecules=[],
+            optimized_molecules=[],
+            session_id=session_id,
+            iterations=0,
+            messages=[HumanMessage(content=request.message_content)],
+        )
+        async def generate():
+            async for chunk in agent.execute(initial_state):
+                event_json = json.dumps(
+                    chunk,
+                    ensure_ascii=False
+                )
+                yield f"data: {event_json}\n\n"
+        
+        return StreamingResponse(
+            generate(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no"
+            }
+        )
+    except Exception as e:
+        logger.exception(f"初始化流式对话时发生错误: {str(e)}")

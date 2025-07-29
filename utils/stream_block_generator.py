@@ -61,3 +61,24 @@ async def generate_tool_block(state: WorkflowState, tool_name: str, tool_result:
         session_id=state["session_id"],
         timestamp=datetime.now().isoformat()
     )
+    
+    
+async def generate_plan_block(state: WorkflowState, plan_text: str) -> AsyncGenerator[StreamEvent, None]:
+    yield StreamEvent(
+            type=StreamEventType.CONTENT_BLOCK_START,
+            data={"content_type": ContentType.PLAN, "content": "开始创建初始计划"},
+            session_id=state["session_id"],
+            timestamp=datetime.now().isoformat()
+        )
+    yield StreamEvent(
+        type=StreamEventType.CONTENT_BLOCK_DELTA,
+        data={"content_type": ContentType.PLAN_CREATE, "content": plan_text},
+        session_id=state["session_id"],
+        timestamp=datetime.now().isoformat()
+    )
+    yield StreamEvent(
+        type=StreamEventType.CONTENT_BLOCK_STOP,
+        data={"content_type": ContentType.PLAN, "content": "成功创建初始计划"},
+        session_id=state["session_id"],
+        timestamp=datetime.now().isoformat()
+    )

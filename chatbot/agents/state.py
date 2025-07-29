@@ -24,3 +24,17 @@ class MoleculeWorkflowState(WorkflowState):
     pdbs_with_requirements: List[Dict[str, Any]]
     pdbs_with_mols: List[Dict[str, Any]]
     step_index: int
+    
+# 定义状态类型
+class OPVWorkflowState(WorkflowState):
+    user_input: str
+    molecule_requirements: Dict[str, Any]
+    similar_molecules: List[str]
+    filtered_molecules: Dict[str, Any]
+    predicted_properties: List[Dict[str, Any]]
+    analysis_result: str
+    final_result: Dict[str, Any]
+    generated_molecules: List[str]  # 通过MolTransformer生成的分子
+    edited_molecules: List[str]     # 编辑后的分子
+    selected_molecules: List[Dict[str, Any]]  # 根据性质选择的分子
+    optimized_molecules: List[Dict[str, Any]]  # 优化后的分子
