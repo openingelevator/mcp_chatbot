@@ -1,4 +1,4 @@
-from typing import Dict, List, Any
+from typing import AsyncGenerator, Dict, List, Any
 from langgraph.graph import StateGraph, END
 from langchain_core.messages import (
     AIMessage, 
@@ -8,6 +8,7 @@ from langchain_openai import AzureChatOpenAI
 import json
 from loguru import logger
 
+from chatbot.agents.stream_event import StreamEvent
 from chatbot.tools.mcp import MCPClients, load_mcp_clients
 from chatbot.tools.python_execute import PythonExecute
 from chatbot.tools.tool_collection import ToolCollection
@@ -250,10 +251,4 @@ class GraphAgent:
                 "session_id": session_id,
                 "iterations": 0,
                 "messages": initial_state["messages"]
-            }
-    
-    async def cleanup(self):
-        """清理资源"""
-        logger.info("正在清理 GraphAgent 资源...")
-        await self.mcp_clients.disconnect()
-        logger.info("资源清理完成")
+            } 

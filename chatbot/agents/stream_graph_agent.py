@@ -364,9 +364,3 @@ class StreamGraphAgent:
                 session_id=session_id,
                 timestamp=datetime.now().isoformat()
             )
-    
-    async def cleanup(self):
-        """清理资源"""
-        logger.info("正在清理 GraphAgent 资源...")
-        await self.mcp_clients.disconnect()
-        logger.info("资源清理完成")
