@@ -1,12 +1,13 @@
 from abc import ABC, abstractmethod
 from datetime import datetime
-from typing import Any, AsyncGenerator, Dict, cast
+from typing import Any, AsyncGenerator, Dict, List, cast
 from langgraph.graph import StateGraph
 from loguru import logger
 from chatbot.agents.state import WorkflowState
 from chatbot.agents.stream_event import ContentType, StreamEvent, StreamEventType
 from langchain_core.messages import BaseMessage, AIMessageChunk, ToolMessage
 
+from utils.message_converter import convert_langchain_to_response
 from utils.stream_block_generator import generate_content_block, generate_plan_block, generate_tool_block
 
 
@@ -14,7 +15,7 @@ class BaseStableFlow(ABC):
     def __init__(self, init_plan: Dict[str, Any]):
         self.plan: Dict[str, Any] = init_plan
         self.workflow: StateGraph = None
-    
+        self.msg_list: List = []
     @abstractmethod    
     def _create_graph(self) -> StateGraph:
         pass
@@ -25,6 +26,9 @@ class BaseStableFlow(ABC):
         for i, step in enumerate(steps):
             response_plan_text += f"{i+1}. {step}\n"
         return response_plan_text
+    
+    def get_msg_list(self) -> List[Any]:
+        return self.msg_list
     async def execute(self, initial_state: WorkflowState) -> AsyncGenerator[StreamEvent, None]:
         self.workflow = self._create_graph()
         plan_text = self.get_plan_text()
@@ -46,6 +50,9 @@ class BaseStableFlow(ABC):
         try:
             langgraph_step = 0
             session_id = initial_state["session_id"]
+            user_message = initial_state["messages"][-1]
+            logger.info(f"{user_message}")
+            self.msg_list.extend(convert_langchain_to_response([user_message]))
             async for agent, mode, event_data in self.workflow.astream(
                 initial_state,
                 stream_mode=["messages", "custom"],

@@ -225,12 +225,20 @@ async def molecule_flow(request: ChatRequest, background_tasks: BackgroundTasks)
             session_id=session_id,
         )
         async def generate():
-            async for chunk in agent.execute(initial_state):
+            async for event in agent.execute(initial_state):
                 event_json = json.dumps(
-                    chunk,
+                    event,
                     ensure_ascii=False
                 )
                 yield f"data: {event_json}\n\n"
+                if event['type'] == StreamEventType.COMPLETE:
+                    save_messages = agent.get_msg_list()
+                    save_messages[0]["attachments"] = request.attachments if request.attachments else []
+                    await message_service.save_messages_batch(
+                        session_id=session_id,
+                        user_id=request.user_id,
+                        messages=save_messages
+                    )
         
         return StreamingResponse(
             generate(),
@@ -310,12 +318,20 @@ async def func_mol_flow(request: ChatRequest):
             messages=[HumanMessage(content=request.message_content)],
         )
         async def generate():
-            async for chunk in agent.execute(initial_state):
+            async for event in agent.execute(initial_state):
                 event_json = json.dumps(
-                    chunk,
+                    event,
                     ensure_ascii=False
                 )
                 yield f"data: {event_json}\n\n"
+                if event['type'] == StreamEventType.COMPLETE:
+                    save_messages = agent.get_msg_list()
+                    save_messages[0]["attachments"] = request.attachments if request.attachments else []
+                    await message_service.save_messages_batch(
+                        session_id=session_id,
+                        user_id=request.user_id,
+                        messages=save_messages
+                    )
         
         return StreamingResponse(
             generate(),
