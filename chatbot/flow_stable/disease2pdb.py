@@ -1,3 +1,4 @@
+from loguru import logger
 from chatbot.flow_stable.utils import http_request
 API_BASE_URL = "http://101.126.67.113:8020"
 from chatbot.flow_stable.api_model import APIModel
@@ -41,13 +42,16 @@ async def retrieve_targets_from_disease(disease: str):
         - match_score (int): 匹配相似度得分（0-100）
         - targets (List[str]): 与疾病相关的靶点列表，如无靶点则返回 ["无靶点"]
     """
+    logger.info("获取疾病相关PDB编号")
     try:
         url = f"{API_BASE_URL}/retrieve_target_from_disease"
         response = await http_request(
             "post", url, json={"disease": disease}
         )
         if response:
-            return response.json()["targets"]
+            pdb_ids = response.json()["targets"]
+            logger.info("已获取到的pdb_ids", pdb_ids)
+            return pdb_ids
         return {"status": "error", "message": "请求失败"}
     except Exception as e:
         return {"status": "error", "message": str(e)}
@@ -111,16 +115,15 @@ async def get_abstracts_for_pdbs(pdb_ids):
     return await asyncio.gather(*[get_abstract_for_pdb(pdb_id) for pdb_id in pdb_ids])
 
 
-async def analyze_pdbs_with_llm(pdb_ids, disease) -> AsyncGenerator[Any, None]:
+async def analyze_pdbs_with_llm(pdb_ids, disease):
     """
     对每个PDB编号，获取简介并用大模型分析打分，返回前三个最有可能有效的PDB。
     同时支持并行处理和实时返回单个PDB的分析结果。
     """
+    logger.info("获取简介并进行分析打分，提取评分前三的PDB信息")
     api_model = APIModel()
     # 批量获取摘要
     abstracts = await get_abstracts_for_pdbs(pdb_ids)
-    pdb_infos = []
-    
     async def analyze_single_pdb(pdb_id, desc):
         messages = [
             {"role": "system", "content": "请分析PDB结构与疾病的相关性，并给出有效性评分。"},
@@ -148,29 +151,17 @@ async def analyze_pdbs_with_llm(pdb_ids, disease) -> AsyncGenerator[Any, None]:
     # 创建所有PDB分析任务
     tasks = [analyze_single_pdb(pdb_id, desc) for pdb_id, desc in abstracts]
     
-    # 使用as_completed并行执行任务，并在每个任务完成时立即返回结果
-    for future in asyncio.as_completed(tasks):
-        result = await future
-        pdb_infos.append(result)
-        # 实时返回单个PDB的分析结果
-        yield {
-            'status': 'partial',
-            'result': result
-        }
-    
+    pdb_infos = await asyncio.gather(*tasks)
     # 按分数排序，取前三
     pdb_infos.sort(key=lambda x: x['score'], reverse=True)
     top_results = pdb_infos[:3]
-    
+    logger.info(f"已获取 {len(top_results)} 个PDB信息")
+    logger.info(f"top pdbs: {top_results}")
     # 最后返回汇总结果
-    yield {
-        'status': 'final',
-        'top_results': top_results,
-        'all_results': pdb_infos
-    }
+    return top_results
 
 
-async def analyze_ligand_requirements_with_llm(disease, top_pdbs) -> AsyncGenerator[Any, None]:
+async def analyze_ligand_requirements_with_llm(disease, top_pdbs):
     """
     分析针对疾病和PDB结构，理想配体分子应具备哪些要求，以流式方式逐个返回分析结果。
     
@@ -179,11 +170,10 @@ async def analyze_ligand_requirements_with_llm(disease, top_pdbs) -> AsyncGenera
         top_pdbs: 排名靠前的PDB信息列表
         
     Returns:
-        生成器，产生配体需求分析的中间结果和最终结果
+        产生配体需求分析的中间结果和最终结果
     """
+    logger.info("分析评分前三PDB的理想配体分子要求")
     api_model = APIModel()
-    results = []
-    
     async def analyze_ligand_requirements(disease, pdb_info) -> AsyncGenerator[Any, None]:
         """
         分析针对疾病和PDB结构，理想配体分子应具备哪些要求。
@@ -204,18 +194,6 @@ async def analyze_ligand_requirements_with_llm(disease, top_pdbs) -> AsyncGenera
     
     # 创建所有PDB分析任务
     tasks = [analyze_ligand_requirements(disease, pdb_info) for pdb_info in top_pdbs]
-    
-    # 使用as_completed并行执行任务，并在每个任务完成时立即返回结果
-    for future in asyncio.as_completed(tasks):
-        result = await future
-        results.append(result)
-        # 实时返回单个PDB的分析结果
-        yield {
-            'status': 'partial',
-            'result': result
-        }
-    
-    yield {
-        'status': 'final',
-        'all_results': results
-    }
+    results = await asyncio.gather(*tasks)
+    logger.info(f"PDB分析任务结果: {results}")
+    return results

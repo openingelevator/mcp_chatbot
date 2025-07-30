@@ -1,3 +1,6 @@
+def write_text_data(text):
+    return {"msg_type": "text", "text_data": text}
+
 def write_mix_data(substep_data):
     substep_name = substep_data.get("name")
     substep_desc = substep_data.get("desc")

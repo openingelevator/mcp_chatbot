@@ -225,7 +225,7 @@ async def molecule_flow(request: ChatRequest, background_tasks: BackgroundTasks)
             session_id=session_id,
         )
         async def generate():
-            async for chunk in agent.run(initial_state):
+            async for chunk in agent.execute(initial_state):
                 event_json = json.dumps(
                     chunk,
                     ensure_ascii=False

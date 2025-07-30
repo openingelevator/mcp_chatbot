@@ -1,3 +1,4 @@
+from loguru import logger
 from chatbot.flow_stable.utils import http_request
 from typing import List, AsyncGenerator, Any
 from chatbot.flow_stable.api_model import APIModel  
@@ -87,7 +88,7 @@ async def call_multi_denovo_api(index_list: List[str], n_samples: int = 1):
     except Exception as e:
         return {"error": f"调用multi_denovo API时发生错误: {str(e)}"} 
 
-async def optimize_molecules_for_pdbs(pdbs_with_requirements, disease_name=None) -> AsyncGenerator[Any, None]:
+async def optimize_molecules_for_pdbs(pdbs_with_requirements, disease_name=None):
     """
     输入：disease2pdb.py返回的结果（每个元素包含pdb_id, ligand_requirements等）
     对每个pdb_id：
@@ -164,19 +165,8 @@ async def optimize_molecules_for_pdbs(pdbs_with_requirements, disease_name=None)
         }
     
     # 并发处理所有PDB
-    results = []
     tasks = [process_single_pdb(pdb_info) for pdb_info in pdbs_with_requirements]
-    
-    for future in asyncio.as_completed(tasks):
-        result = await future
-        results.append(result)
-        yield {
-            'status': 'partial',
-            'result': result
-        }
-    
-    yield {
-        'status': 'final',
-        'results': results
-    }
+    results = await asyncio.gather(*tasks)
+    logger.info(f"pdb分子优化结果: {results}")
+    return results
     

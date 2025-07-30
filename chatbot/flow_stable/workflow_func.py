@@ -1,6 +1,7 @@
 from typing import Dict, Any, List, TypedDict, Optional
 from langchain_openai import AzureChatOpenAI
 from langgraph.graph import StateGraph, END
+from loguru import logger
 from chatbot.flow_stable.api_model import APIModel
 from chatbot.agents.state import OPVWorkflowState as WorkflowState
 from pydantic import BaseModel
@@ -36,7 +37,7 @@ SUBSTEP_TOOL_DATA = {
         {"name": "query_similar_molecules", "desc": "查询与示例分子相似的分子"},
         {"name": "filter_molecules", "desc": "从相似分子中筛选符合要求的分子"}
     ],
-    "generate_and_optimize_molecules": [
+    "generate_and_optimize": [
         {"name": "moltransformer_generation", "desc": "使用MolTransformer生成新分子"},
         {"name": "edit_molecules", "desc": "编辑生成的分子以优化其性质"},
         {"name": "predict_and_select_molecules", "desc": "预测性质并选择最优分子"},
@@ -45,6 +46,7 @@ SUBSTEP_TOOL_DATA = {
 }
 async def requirements_and_filter(state: WorkflowState) -> Dict[str, Any]:
     """从用户输入中提取需求，查询相似分子并筛选"""
+    logger.info("从用户输入中提取需求，查询相似分子并筛选")
     writer = get_stream_writer()
     writer({"langgraph_step": 1, "langgraph_node": "requirements_and_filter"})
     SUBSTEP_TOOL = SUBSTEP_TOOL_DATA["requirements_and_filter"]
@@ -97,6 +99,7 @@ async def requirements_and_filter(state: WorkflowState) -> Dict[str, Any]:
 
 async def generate_and_optimize(state: WorkflowState) -> Dict[str, Any]:
     """生成、编辑、预测性质并优化分子"""
+    logger.info("生成、编辑、预测性质并优化分子")
     writer = get_stream_writer()
     writer({"langgraph_step": 2, "langgraph_node": "generate_and_optimize"})
     SUBSTEP_TOOL = SUBSTEP_TOOL_DATA["generate_and_optimize"]
@@ -131,6 +134,7 @@ async def generate_and_optimize(state: WorkflowState) -> Dict[str, Any]:
 
 async def analyze_and_compile(state: WorkflowState) -> Dict[str, Any]:
     """分析优化后的分子并整合结果"""
+    logger.info("分析优化后的分子并整合结果")
     writer = get_stream_writer()
     writer({"langgraph_step": 3, "langgraph_node": "generate_and_optimize"})
     
@@ -170,9 +174,9 @@ async def analyze_and_compile(state: WorkflowState) -> Dict[str, Any]:
         try:
             # 直接获取文本回复
             analysis_result = await llm.ainvoke(prompt)
-            print(f"分析结果: {analysis_result}")
+            logger.info(f"分析结果: {analysis_result}")
         except Exception as e:
-            print(f"分析优化分子时出错: {str(e)}")
+            logger.error(f"分析优化分子时出错: {str(e)}")
             analysis_result = f"分析失败: {str(e)}"
         writer({"msg_type": "ai", "msg_tag": "stop"})
     # 2. 整合所有结果

@@ -95,6 +95,10 @@ class BaseStableFlow(ABC):
                         text_content, tool_content = event_data.get("mix_data")
                         async for event in generate_content_block(initial_state, text_content, tool_content):
                             yield event
+                    elif msg_type == 'text':
+                        text_content = event_data.get("text_data")
+                        async for event in generate_content_block(initial_state, text_content=text_content):
+                            yield event
                     continue
                 
                 message_chunk, message_metadata = cast(

@@ -1,6 +1,8 @@
 import httpx
 from typing import Dict, Any
 import random
+
+from loguru import logger
 from chatbot.flow_stable.api_model import APIModel
 from pydantic import BaseModel
 import asyncio
@@ -13,7 +15,7 @@ class BestMolecule(BaseModel):
 async def query_similar_molecules(molecule_requirements) -> Dict[str, Any]:
     """查询与示例分子相似的分子"""
     example_smiles = molecule_requirements["example_smiles"]
-    print(f"正在查询与{example_smiles}相似的分子...")
+    logger.info(f"正在查询与{example_smiles}相似的分子...")
     async with httpx.AsyncClient() as client:
         try:
             # 调用批量查询API
@@ -31,14 +33,16 @@ async def query_similar_molecules(molecule_requirements) -> Dict[str, Any]:
                     for mol in similar_mols:
                         molecules.append(mol["smiles"])
             
-            print(f"查询到{len(molecules)}个相似分子")
+            logger.info(f"查询到{len(molecules)}个相似分子")
+            logger.info(f"相似分子列表: {molecules}")
             return molecules
         except Exception as e:
-            print(f"批量查询相似分子时出错: {str(e)}")
+            logger.error(f"批量查询相似分子时出错: {str(e)}")
             return []
         
 async def filter_molecules(molecule_requirements, similar_molecules) -> Dict[str, Any]:
     """从相似分子中筛选符合要求的分子"""
+    logger.info("从相似分子中筛选符合要求的分子")
     llm = APIModel()
     molecules_list = similar_molecules
     
@@ -52,7 +56,7 @@ async def filter_molecules(molecule_requirements, similar_molecules) -> Dict[str
     
     # 去重
     unique_molecules = list(set(molecules_list))
-    print(f"共有{len(unique_molecules)}个唯一分子")
+    logger.info(f"共有{len(unique_molecules)}个唯一分子")
     
     # 如果分子数量不足，调整组数
     total_needed = num_groups * group_size
@@ -61,7 +65,7 @@ async def filter_molecules(molecule_requirements, similar_molecules) -> Dict[str
         if possible_groups == 0:
             return {}
         num_groups = possible_groups
-        print(f"分子数量不足，调整为{num_groups}组")
+        logger.info(f"分子数量不足，调整为{num_groups}组")
     
     # 随机抽样
     random.shuffle(unique_molecules)
@@ -121,17 +125,17 @@ async def filter_molecules(molecule_requirements, similar_molecules) -> Dict[str
         final_result = {
             "selected_molecules": selected_results
         }
-        
+        logger.info(f"分子筛选结果: {final_result}")
         return final_result
         
     except Exception as e:
-        print(f"批量处理时出错: {str(e)}")
+        logger.error(f"批量处理时出错: {str(e)}")
         return {}
     
 
 async def moltransformer_generation(filtered_molecules) -> Dict[str, Any]:
     """使用MolTransformer生成新分子"""
-    print('开始生成分子')
+    logger.info('使用MolTransformer生成新分子')
     import time
     start = time.time()
     smiles_list = [m["smiles"] for m in filtered_molecules]
@@ -172,12 +176,13 @@ async def moltransformer_generation(filtered_molecules) -> Dict[str, Any]:
     # 返回更新后的 state
     end = time.time()
     
-    print(f'time:{end-start}')
+    logger.info(f'time:{end-start}')
+    logger.info(f"分子生成结果: {generated}")
     return generated
     
 async def edit_molecules(generated) -> Dict[str, Any]:
     """编辑生成的分子以优化其性质，跳过非法 token，支持结果去重"""
-    print('开始分子编辑')
+    logger.info('编辑生成的分子以优化其性质')
     import re
 
     ALLOWED_TOKENS = {
@@ -213,7 +218,7 @@ async def edit_molecules(generated) -> Dict[str, Any]:
     # 如果所有都非法，直接返回原始展开的分子列表
     edited_molecules = []
     if not valid_smiles:
-        print("⚠️ 所有 SMILES 都包含不被支持的 token（如 %10），返回原始分子")
+        logger.error("⚠️ 所有 SMILES 都包含不被支持的 token（如 %10），返回原始分子")
         for smile in all_generated_smiles[:5]:
             edited_molecules.append(smile)
     else:
@@ -243,8 +248,9 @@ async def edit_molecules(generated) -> Dict[str, Any]:
         # 执行请求
         tasks = [post_to_libinvent(smile) for smile in limited_smiles]
         results = await asyncio.gather(*tasks)
+        logger.info(f"编辑中间结果: {results}")
         end = time.time()
-        print(f"⏱️ edit_molecules 运行时间: {end - start:.2f} 秒")
+        logger.info(f"edit_molecules 运行时间: {end - start:.2f} 秒")
 
         # 去重处理：以 result 的 str 形式做唯一性判断
         seen = set()
@@ -259,16 +265,16 @@ async def edit_molecules(generated) -> Dict[str, Any]:
                 if smile not in seen:
                     edited_molecules.append(smile)
                     seen.add(smile)
-
-    return edit_molecules
+        logger.info(f"预测性质完成，共 {len(edited_molecules)} 个分子")
+        logger.info(f"分子编辑结果: {edited_molecules}")
+    return edited_molecules
 
 async def predict_and_select_molecules(edited_molecules) -> Dict[str, Any]:
     """调用性质预测API并选择最优分子"""
-    # edited_molecules = state.get("edited_molecules", [])
     if not edited_molecules:
         return []
 
-    print(f"🔍 正在预测 {len(edited_molecules)} 个分子的性质...")
+    logger.info(f"🔍 正在预测 {len(edited_molecules)} 个分子的性质...")
 
     # 调用API
     url = "http://101.126.67.113:8010/predict"
@@ -278,10 +284,10 @@ async def predict_and_select_molecules(edited_molecules) -> Dict[str, Any]:
             response.raise_for_status()
             prediction_results = response.json()
     except Exception as e:
-        print(f"❌ 性质预测请求失败: {e}")
+        logger.error(f"❌ 性质预测请求失败: {e}")
         return []
 
-    print(f"✅ API 返回 {len(prediction_results)} 条结果")
+    logger.info(f"✅ API 返回 {len(prediction_results)} 条结果")
 
     # 加权评分计算
     def score(mol: Dict[str, Any]) -> float:
@@ -304,7 +310,7 @@ async def predict_and_select_molecules(edited_molecules) -> Dict[str, Any]:
                 0.2 * hole_score
             )
         except Exception as e:
-            print(f"❌ 分子评分失败: {e}")
+            logger.error(f"❌ 分子评分失败: {e}")
             return 0.0
 
     # 评分并排序
@@ -325,20 +331,21 @@ async def predict_and_select_molecules(edited_molecules) -> Dict[str, Any]:
             "选择原因": "具有良好的电子结构和较低的重组能，综合得分靠前"
         })
 
-    print(f"✅ 已选择 {len(selected)} 个最优分子")
+    logger.info(f"已选择 {len(selected)} 个最优分子")
+    logger.info(f"性质预测结果: {selected}")
     return selected
 
 async def optimize_molecules(selected_molecules) -> Dict[str, Any]:
     """优化选定的分子"""
     from collections import OrderedDict
-    print("开始进行分子优化")
+    logger.info("开始进行分子优化")
     import time
     start = time.time()
 
     if not selected_molecules:
         return {"optimized_molecules": []}
 
-    print(f"开始优化{len(selected_molecules)}个选定分子")
+    logger.info(f"开始优化{len(selected_molecules)}个选定分子")
 
     # 提取 SMILES 列表
     smile_list = [molecule["SMILES"] for molecule in selected_molecules]
@@ -360,11 +367,11 @@ async def optimize_molecules(selected_molecules) -> Dict[str, Any]:
             deduped_smiles = list(OrderedDict.fromkeys(top_k_smiles_dict.keys()))
             optimized_smiles = deduped_smiles[:5]
     except Exception as e:
-        print(f"[优化API出错] {e}")
+        logger.error(f"[优化API出错] {e}")
         return []
 
     if not optimized_smiles:
-        print("⚠️ 无优化后分子可用")
+        logger.error("⚠️ 无优化后分子可用")
         return []
 
     # 调用性质预测 API
@@ -375,7 +382,7 @@ async def optimize_molecules(selected_molecules) -> Dict[str, Any]:
             response.raise_for_status()
             prediction_results = response.json()
     except Exception as e:
-        print(f"❌ 性质预测请求失败: {e}")
+        logger.error(f"❌ 性质预测请求失败: {e}")
         return []
 
     # 整理预测结果
@@ -392,5 +399,7 @@ async def optimize_molecules(selected_molecules) -> Dict[str, Any]:
 
     # 构建优化后的分子结构（这里只取最多前5个）
     end = time.time()
-    print(f"⏱️ 分子优化运行时间: {end - start:.2f} 秒")
+    logger.info(f"⏱️ 分子优化运行时间: {end - start:.2f} 秒")
+    logger.info(f"共优化出 {len(optimized_molecules)} 个分子结构")
+    logger.info(f"优化结构生成结果: {optimized_molecules}")
     return optimized_molecules
