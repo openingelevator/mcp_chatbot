@@ -1,14 +1,20 @@
 from abc import ABC, abstractmethod
 from datetime import datetime
-from typing import Any, AsyncGenerator, Dict, List, cast
+from typing import Any, AsyncGenerator, Dict, List, Literal, cast
+from langchain_openai import AzureChatOpenAI
 from langgraph.graph import StateGraph
 from loguru import logger
 from chatbot.agents.state import WorkflowState
 from chatbot.agents.stream_event import ContentType, StreamEvent, StreamEventType
-from langchain_core.messages import BaseMessage, AIMessageChunk, ToolMessage
+from langchain_core.messages import BaseMessage, AIMessageChunk, AIMessage, SystemMessage
+from langgraph.types import Command
+from langgraph.config import get_stream_writer
 
+from chatbot.prompt.reporter import SYSTEM_PROMPT as REPORT_PROMPT
+from chatbot.prompt.coordinator import SYSTEM_PROMPT as COORDINATOR_PROMPT
 from utils.message_converter import convert_langchain_to_response
 from utils.stream_block_generator import generate_content_block, generate_plan_block, generate_tool_block
+from config.settings import settings
 
 
 class BaseStableFlow(ABC):
@@ -16,6 +22,13 @@ class BaseStableFlow(ABC):
         self.plan: Dict[str, Any] = init_plan
         self.workflow: StateGraph = None
         self.msg_list: List = []
+        self.llm = AzureChatOpenAI(
+                azure_deployment=settings.llm.gpt['4o']['model'],
+                openai_api_version=settings.llm.gpt['4o']['api_version'],
+                azure_endpoint=settings.llm.gpt['4o']['endpoint'],
+                api_key=settings.llm.gpt['4o']['api_key'],
+                temperature=0.3
+            )
     @abstractmethod    
     def _create_graph(self) -> StateGraph:
         pass
@@ -29,9 +42,68 @@ class BaseStableFlow(ABC):
     
     def get_msg_list(self) -> List[Any]:
         return self.msg_list
+    
+    async def planner_node(self, state) -> Dict[str, Any]:
+        logger.info("开始创建初始计划")
+        writer = get_stream_writer()
+        
+        plan_text = self.get_plan_text()
+        writer({"msg_type": "plan", "plan_data": plan_text})
+        logger.info(plan_text)
+        plan_message = AIMessage(content=plan_text)
+        logger.info("成功创建初始计划")
+        
+        plan_data = {
+            "title": self.plan.get("title", ""),
+            "step_list": self.plan.get("steps", [])
+        }
+        self.msg_list.append({"role": "assistant", "content": plan_text, 
+                              "content_tag": "initial_plan", "plan_data": plan_data})
+        return {
+            "messages": state["messages"] + [plan_message]
+        }
+    
+    async def coordinate_node(self, state) -> Command[Literal["planner_node", "final_report"]]:
+        message_context = state["messages"]
+        user_input = state["user_input"]
+        system_prompt = COORDINATOR_PROMPT.format(user_input=user_input)
+        messages = message_context + [SystemMessage(content=system_prompt)]
+        decision = await self.llm.ainvoke(messages)
+        logger.info(f"决策结果: {decision.content}")
+        if decision.content == "workflow":
+            return Command(goto="planner_node")
+        elif decision.content == "report":
+            return Command(goto="final_report")
+        
+    async def final_report(self, state) -> Dict[str, Any]:
+        logger.info("总结报告")
+        writer = get_stream_writer()
+        iterations = state["iterations"]
+        writer({"langgraph_step": iterations + 1, "langgraph_node": "final_report"})
+        
+        user_input = state["user_input"]
+        messages = state["messages"]
+        system_prompt = REPORT_PROMPT.format(user_input=user_input)
+        system_message = SystemMessage(content=system_prompt)
+        new_messgaes = messages + [system_message]
+        # logger.debug(f"分子优化过程: {new_messgaes}")
+        
+        writer({"msg_type": "ai", "msg_tag": "start"})
+        final_answer = await self.llm.ainvoke(new_messgaes)
+        writer({"msg_type": "ai", "msg_tag": "stop"})
+        
+        logger.info(f"Final Report: {final_answer}")
+        
+        self.msg_list.append({"role": "assistant", "content": final_answer.content,
+                              "step_index": iterations, "step_text": "总结报告"})
+        return {
+                "final_answer": final_answer, 
+                "messgaes": messages + [final_answer],
+                "iterations": iterations + 1
+        }
+        
     async def execute(self, initial_state: WorkflowState) -> AsyncGenerator[StreamEvent, None]:
         self.workflow = self._create_graph()
-        plan_text = self.get_plan_text()
         node_map = self.plan["node_map"]
         
         yield StreamEvent(
@@ -41,12 +113,6 @@ class BaseStableFlow(ABC):
             timestamp=datetime.now().isoformat()
         )
         
-        logger.info("开始创建初始计划")
-        
-        logger.info(plan_text)
-        async for event in generate_plan_block(initial_state, plan_text):
-            yield event
-        logger.info("成功创建初始计划")
         try:
             langgraph_step = 0
             session_id = initial_state["session_id"]
@@ -106,6 +172,10 @@ class BaseStableFlow(ABC):
                         text_content = event_data.get("text_data")
                         async for event in generate_content_block(initial_state, text_content=text_content):
                             yield event
+                    elif msg_type == 'plan':
+                        plan_text = event_data.get("plan_data")
+                        async for event in generate_plan_block(initial_state, plan_text):
+                            yield event
                     continue
                 
                 message_chunk, message_metadata = cast(
@@ -113,6 +183,9 @@ class BaseStableFlow(ABC):
                 )
                     
                 if isinstance(message_chunk, AIMessageChunk):
+                    langgraph_node = message_metadata["langgraph_node"]
+                    if langgraph_node == "coordinate_node":
+                        continue
                     if message_chunk.content:
                         yield StreamEvent(
                             type=StreamEventType.CONTENT_BLOCK_DELTA,

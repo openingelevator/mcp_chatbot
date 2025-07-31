@@ -24,11 +24,12 @@ class MoleculeRequirements(BaseModel):
 INIT_PLAN = {
         "title": "OPV分子优化",
         "description": "根据用户输入的OPV分子需求，生成并优化分子",
-        "steps": ["提取用户需求，查询相似分子并筛选", "生成、编辑、预测性质并优化分子", "分析优化后的分子并整合结果"],
+        "steps": ["提取用户需求，查询相似分子并筛选", "生成、编辑、预测性质并优化分子", "分析优化后的分子并整合结果", "总结报告"],
         "node_map": {
             "requirements_and_filter": "提取用户需求，查询相似分子并筛选",
             "generate_and_optimize": "生成、编辑、预测性质并优化分子",
-            "analyze_and_compile": "分析优化后的分子并整合结果"
+            "analyze_and_compile": "分析优化后的分子并整合结果",
+            "final_report": "总结报告"
         }
 }
 
@@ -46,10 +47,6 @@ SUBSTEP_TOOL_DATA = {
     ],
 }
 
-
-
-
-
 class OPVMolWorkflow(BaseStableFlow):
     def __init__(self):
         super().__init__(INIT_PLAN)
@@ -59,17 +56,22 @@ class OPVMolWorkflow(BaseStableFlow):
         graph = StateGraph(WorkflowState)
         
         # 添加合并后的节点
+        graph.add_node("coordinate_node", self.coordinate_node)
+        graph.add_node("planner_node", self.planner_node)
         graph.add_node("requirements_and_filter", self.requirements_and_filter)
         graph.add_node("generate_and_optimize", self.generate_and_optimize)
         graph.add_node("analyze_and_compile", self.analyze_and_compile)
+        graph.add_node("final_report", self.final_report)
         
         # 设置边
+        graph.add_edge("planner_node", "requirements_and_filter")
         graph.add_edge("requirements_and_filter", "generate_and_optimize")
         graph.add_edge("generate_and_optimize", "analyze_and_compile")
-        graph.add_edge("analyze_and_compile", END)
+        graph.add_edge("analyze_and_compile", "final_report")
         
+        graph.add_edge("final_report", END)
         # 设置入口
-        graph.set_entry_point("requirements_and_filter")
+        graph.set_entry_point("coordinate_node")
         return graph.compile()
     def _create_graph(self) -> StateGraph:
         workflow = self.create_opv_workflow_graph()
@@ -78,7 +80,8 @@ class OPVMolWorkflow(BaseStableFlow):
         """从用户输入中提取需求，查询相似分子并筛选"""
         logger.info("从用户输入中提取需求，查询相似分子并筛选")
         writer = get_stream_writer()
-        writer({"langgraph_step": 1, "langgraph_node": "requirements_and_filter"})
+        iterations = state["iterations"]
+        writer({"langgraph_step": iterations + 1, "langgraph_node": "requirements_and_filter"})
         SUBSTEP_TOOL = SUBSTEP_TOOL_DATA["requirements_and_filter"]
         
         # 1. 提取需求
@@ -131,13 +134,15 @@ class OPVMolWorkflow(BaseStableFlow):
             "similar_molecules": similar_molecules,
             "filtered_molecules": filtered_molecules,
             "messages": state["messages"] + langchain_msg_list,
+            "iterations": iterations + 1
         }
 
     async def generate_and_optimize(self, state: WorkflowState) -> Dict[str, Any]:
         """生成、编辑、预测性质并优化分子"""
         logger.info("生成、编辑、预测性质并优化分子")
         writer = get_stream_writer()
-        writer({"langgraph_step": 2, "langgraph_node": "generate_and_optimize"})
+        iterations = state["iterations"]
+        writer({"langgraph_step": iterations + 1, "langgraph_node": "generate_and_optimize"})
         SUBSTEP_TOOL = SUBSTEP_TOOL_DATA["generate_and_optimize"]
         
         # 1. 使用MolTransformer生成新分子
@@ -157,6 +162,7 @@ class OPVMolWorkflow(BaseStableFlow):
         writer(write_tool_data(SUBSTEP_TOOL[2], selected))
         
         # 4. 优化选定的分子
+        # optimized_molecules = selected
         writer(write_mix_data(SUBSTEP_TOOL[3]))
         optimized_molecules = await optimize_molecules(selected)
         writer(write_tool_data(SUBSTEP_TOOL[3], optimized_molecules))
@@ -170,14 +176,16 @@ class OPVMolWorkflow(BaseStableFlow):
             "edited_molecules": edited_molecules,
             "selected_molecules": selected,
             "optimized_molecules": optimized_molecules,
-            "messages": state["messages"] + langchain_msg_list
+            "messages": state["messages"] + langchain_msg_list,
+            "iterations": iterations + 1,
         }
         
     async def analyze_and_compile(self, state: WorkflowState) -> Dict[str, Any]:
         """分析优化后的分子并整合结果"""
         logger.info("分析优化后的分子并整合结果")
         writer = get_stream_writer()
-        writer({"langgraph_step": 3, "langgraph_node": "generate_and_optimize"})
+        iterations = state["iterations"]
+        writer({"langgraph_step": iterations + 1, "langgraph_node": "generate_and_optimize"})
         
         # 1. 分析优化后的分子
         optimized_molecules = state["optimized_molecules"]
@@ -215,6 +223,7 @@ class OPVMolWorkflow(BaseStableFlow):
             try:
                 # 直接获取文本回复
                 analysis_result = await llm.ainvoke(prompt)
+                analysis_result = analysis_result.content
                 logger.info(f"分析结果: {analysis_result}")
             except Exception as e:
                 logger.error(f"分析优化分子时出错: {str(e)}")
@@ -225,11 +234,13 @@ class OPVMolWorkflow(BaseStableFlow):
             "user_input": state["user_input"],
             "molecule_requirements": state["molecule_requirements"],
             "optimized_molecules": state["optimized_molecules"],
-            "analysis_result": analysis_result.content
+            "analysis_result": analysis_result
         }
-        self.msg_list.append({"role": "assistant", "content": analysis_result.content})
+        self.msg_list.append({"role": "assistant", "content": analysis_result,
+                              "step_index": iterations,"step_text": "分析优化后的分子并整合结果"})
         return {
-            "analysis_result": analysis_result.content,
+            "analysis_result": analysis_result,
             "final_result": final_result,
-            "messages": state["messages"] + [analysis_result]
+            "messages": state["messages"] + [analysis_result],
+            "iterations": iterations + 1
         }

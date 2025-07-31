@@ -80,7 +80,9 @@ async def chat_with_mcp(request: ChatRequest, background_tasks: BackgroundTasks)
             detail=f"处理请求时发生错误: {str(e)}"
         )
 
-async def generate(request: ChatRequest, initial_state: WorkflowState, agent: Tuple[PlanningFlow, StreamGraphAgent]):
+async def generate(request: ChatRequest, initial_state: WorkflowState, agent: Tuple[PlanningFlow, StreamGraphAgent,
+                                                                                    SimpleDisease2MolWorkflow,
+                                                                                    OPVMolWorkflow]):
     try:
         # 流式运行agent
         session_id = request.session_id
@@ -215,33 +217,31 @@ async def molecule_flow(request: ChatRequest, background_tasks: BackgroundTasks)
     
     try:             
         agent = SimpleDisease2MolWorkflow()
+        history_messages = await message_service.get_history_messages(session_id)
+        logger.info(f"历史消息数: {len(history_messages)}")
+        user_query = {
+                "role": "user",
+                "content": request.message_content
+        }
+        if request.attachments:
+            user_query["attachments"] = request.attachments
+            
+        messages = history_messages + [user_query]
+        messages = convert_messages_to_langchain(messages)
+        logger.info(f"messages: {messages}")
+        
         initial_state = MoleculeWorkflowState(
             user_input=request.message_content,
             disease="",
             pdbs_with_requirements=[],
             pdbs_with_mols=[],
-            messages=[HumanMessage(content=request.message_content)],
+            messages=messages,
             iterations=0,
             session_id=session_id,
         )
-        async def generate():
-            async for event in agent.execute(initial_state):
-                event_json = json.dumps(
-                    event,
-                    ensure_ascii=False
-                )
-                yield f"data: {event_json}\n\n"
-                if event['type'] == StreamEventType.COMPLETE:
-                    save_messages = agent.get_msg_list()
-                    save_messages[0]["attachments"] = request.attachments if request.attachments else []
-                    await message_service.save_messages_batch(
-                        session_id=session_id,
-                        user_id=request.user_id,
-                        messages=save_messages
-                    )
         
         return StreamingResponse(
-            generate(),
+            generate(request, initial_state, agent),
             media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",
@@ -304,6 +304,18 @@ async def func_mol_flow(request: ChatRequest):
     
     try:             
         agent = OPVMolWorkflow()
+        history_messages = await message_service.get_history_messages(session_id)
+        logger.info(f"历史消息数: {len(history_messages)}")
+        user_query = {
+                "role": "user",
+                "content": request.message_content
+        }
+        if request.attachments:
+            user_query["attachments"] = request.attachments
+            
+        messages = history_messages + [user_query]
+        messages = convert_messages_to_langchain(messages)
+        logger.info(f"messages: {messages}")
         initial_state = OPVWorkflowState(
             user_input=request.message_content,
             molecule_requirements={},
@@ -315,26 +327,11 @@ async def func_mol_flow(request: ChatRequest):
             optimized_molecules=[],
             session_id=session_id,
             iterations=0,
-            messages=[HumanMessage(content=request.message_content)],
+            messages=messages,
         )
-        async def generate():
-            async for event in agent.execute(initial_state):
-                event_json = json.dumps(
-                    event,
-                    ensure_ascii=False
-                )
-                yield f"data: {event_json}\n\n"
-                if event['type'] == StreamEventType.COMPLETE:
-                    save_messages = agent.get_msg_list()
-                    save_messages[0]["attachments"] = request.attachments if request.attachments else []
-                    await message_service.save_messages_batch(
-                        session_id=session_id,
-                        user_id=request.user_id,
-                        messages=save_messages
-                    )
         
         return StreamingResponse(
-            generate(),
+            generate(request, initial_state, agent),
             media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",

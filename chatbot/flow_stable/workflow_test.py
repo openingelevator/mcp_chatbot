@@ -1,5 +1,4 @@
-from typing import Any, Dict
-from langchain_openai import AzureChatOpenAI
+from typing import Any, Dict, Literal
 from langgraph.graph import StateGraph, END
 from chatbot.flow_stable.base import BaseStableFlow
 from chatbot.flow_stable.disease2pdb import analyze_ligand_requirements_with_llm, analyze_pdbs_with_llm, retrieve_targets_from_disease
@@ -7,12 +6,10 @@ from chatbot.flow_stable.pdb2mol import optimize_molecules_for_pdbs
 from chatbot.flow_stable.api_model import APIModel
 from chatbot.agents.state import MoleculeWorkflowState as WorkflowState
 from loguru import logger
-from config.settings import settings
 from langgraph.config import get_stream_writer
-from langchain_core.messages import SystemMessage, AIMessage
+from langchain_core.messages import AIMessage
 from utils.custom_writer import write_mix_data, write_text_data, write_tool_data
 from utils.message_generator import generate_history_messages
-
 
 INIT_PLAN = {
         "title": "疾病分子优化",
@@ -44,13 +41,16 @@ class SimpleDisease2MolWorkflow(BaseStableFlow):
         # 创建图
         graph = StateGraph(WorkflowState)
         
-        # 添加前三个节点
+        # 添加节点
+        graph.add_node("coordinate_node", self.coordinate_node)
+        graph.add_node("planner_node", self.planner_node)
         graph.add_node("extract_disease", self.extract_disease)
         graph.add_node("get_pdbs_and_requirements", self.get_pdbs_and_requirements)
         graph.add_node("generate_and_optimize_molecules", self.generate_and_optimize_molecules)
         graph.add_node("final_report", self.final_report)
         
         # 设置边
+        graph.add_edge("planner_node", "extract_disease")
         graph.add_edge("extract_disease", "get_pdbs_and_requirements")
         graph.add_edge("get_pdbs_and_requirements", "generate_and_optimize_molecules")
         graph.add_edge("generate_and_optimize_molecules", "final_report")
@@ -58,19 +58,20 @@ class SimpleDisease2MolWorkflow(BaseStableFlow):
         graph.add_edge("final_report", END)
         
         # 设置入口
-        graph.set_entry_point("extract_disease")
+        graph.set_entry_point("coordinate_node")
         
         return graph.compile()
     def _create_graph(self) -> StateGraph:
         workflow = self.create_simple_workflow_graph()
         return workflow
-    
+        
     # 定义节点函数
     async def extract_disease(self, state: WorkflowState) -> Dict[str, Any]:
         """从用户输入中提取疾病名称"""
         logger.info("从用户输入中提取疾病名称")
         writer = get_stream_writer()
-        writer({"langgraph_step": 1, "langgraph_node": "extract_disease"})
+        iterations = state["iterations"]
+        writer({"langgraph_step": iterations + 1, "langgraph_node": "extract_disease"})
         
         llm = APIModel()
         user_input = state["user_input"]
@@ -85,14 +86,20 @@ class SimpleDisease2MolWorkflow(BaseStableFlow):
         writer(write_text_data(formated_response))
         logger.info(formated_response)
         
-        self.msg_list.append({"role": "assistant", "content": formated_response})
-        return {"disease": disease.strip(), "messages": state["messages"] + [AIMessage(content=formated_response)]}
+        self.msg_list.append({"role": "assistant", "content": formated_response, 
+                              "step_index": iterations, "step_text": "抽取疾病名称"})
+        return {
+                "disease": disease.strip(), 
+                "messages": state["messages"] + [AIMessage(content=formated_response)],
+                "iterations": iterations + 1
+            }
     
     async def get_pdbs_and_requirements(self, state: WorkflowState) -> Dict[str, Any]:
         """获取与疾病相关的PDB和配体要求"""
         logger.info("获取与疾病相关的PDB和配体要求")
         writer = get_stream_writer()
-        writer({"langgraph_step": 2, "langgraph_node": "get_pdbs_and_requirements"})
+        iterations = state["iterations"]
+        writer({"langgraph_step": iterations + 1, "langgraph_node": "get_pdbs_and_requirements"})
         SUBSTEP_TOOL = SUBSTEP_TOOL_DATA["get_pdbs_and_requirements"]
         
         disease = state["disease"]
@@ -131,14 +138,16 @@ class SimpleDisease2MolWorkflow(BaseStableFlow):
         self.msg_list.extend(response_msg_list)
         return {
             "pdbs_with_requirements": pdbs_with_requirements,
-            "messages": state["messages"] + langchain_msg_list
+            "messages": state["messages"] + langchain_msg_list,
+            "iterations": iterations + 1
         }
 
     async def generate_and_optimize_molecules(self, state: WorkflowState) -> Dict[str, Any]:
         """为每个PDB生成并优化分子"""
         logger.info("为PDB生成并优化分子")
         writer = get_stream_writer()
-        writer({"langgraph_step": 3, "langgraph_node": "generate_and_optimize_molecules"})
+        iterations = state["iterations"]
+        writer({"langgraph_step": iterations + 1, "langgraph_node": "generate_and_optimize_molecules"})
         SUBSTEP_TOOL = SUBSTEP_TOOL_DATA["generate_and_optimize_molecules"]
         
         disease = state["disease"]
@@ -155,36 +164,5 @@ class SimpleDisease2MolWorkflow(BaseStableFlow):
         return {
             "pdbs_with_mols": pdbs_with_mols, 
             "messages": state["messages"] + langchain_msg_list,
+            "iterations": iterations + 1
         }
-        
-    async def final_report(self, state: WorkflowState) -> Dict[str, Any]:
-        logger.info("总结报告")
-        writer = get_stream_writer()
-        writer({"langgraph_step": 4, "langgraph_node": "final_report"})
-        
-        user_input = state["user_input"]
-        messages = state["messages"]
-        system_prompt = f"""
-        你是一个化学分子任务助手，你的任务是总结已有的分子优化过程，根据用户输入的问题形成一个研究报告。
-        若用户的问题是针对已有的优化过程进行细节上的提问，则应该详细地回答问题。
-        用户的问题为 {user_input}
-        """
-        system_message = SystemMessage(content=system_prompt)
-        new_messgaes = messages + [system_message]
-        logger.debug(f"分子优化过程: {new_messgaes}")
-        llm = AzureChatOpenAI(
-                azure_deployment=settings.llm.gpt['4o']['model'],
-                openai_api_version=settings.llm.gpt['4o']['api_version'],
-                azure_endpoint=settings.llm.gpt['4o']['endpoint'],
-                api_key=settings.llm.gpt['4o']['api_key'],
-                temperature=0.3
-            )
-        
-        writer({"msg_type": "ai", "msg_tag": "start"})
-        final_answer = await llm.ainvoke(new_messgaes)
-        writer({"msg_type": "ai", "msg_tag": "stop"})
-        
-        logger.info(f"Final Report: {final_answer}")
-        
-        self.msg_list.append({"role": "assistant", "content": final_answer.content})
-        return {"final_answer": final_answer, "messgaes": messages + [final_answer]}
