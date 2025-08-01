@@ -266,7 +266,7 @@ class PlanningFlow(BaseFlow):
             logger.error(f"PlanningFlow 执行错误: {str(e)}", exc_info=True)
             yield StreamEvent(
                 type=StreamEventType.ERROR,
-                data={"content_type": ContentType.CONTENT, "error": str(e)},
+                data={"content_type": ContentType.CONTENT, "error": f"规划工作流执行错误: {str(e)}"},
                 session_id=initial_state["session_id"],
                 timestamp=datetime.now().isoformat()
             )
@@ -430,7 +430,7 @@ class PlanningFlow(BaseFlow):
             logger.error(f"Error executing step {self.current_step_index}: {e}")
             yield StreamEvent(
                 type=StreamEventType.ERROR,
-                data={"content_type": ContentType.CONTENT, "error": str(e)},
+                data={"content_type": ContentType.CONTENT, "error": f"规划工作流执行错误: {str(e)}"},
                 session_id=session_id,
                 timestamp=datetime.now().isoformat()
             )

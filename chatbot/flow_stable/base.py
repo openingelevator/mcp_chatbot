@@ -212,9 +212,8 @@ class BaseStableFlow(ABC):
             logger.error(f"工作流执行错误: {e}")
             yield StreamEvent(
                 type=StreamEventType.ERROR,
-                data={"content_type": ContentType.CONTENT, "content": str(e)},
+                data={"content_type": ContentType.CONTENT, "content": f"分子工作流执行错误: {str(e)}"},
                 session_id=session_id,
                 timestamp=datetime.now().isoformat()
             )
-        
-        
+    

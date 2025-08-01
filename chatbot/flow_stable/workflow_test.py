@@ -108,10 +108,6 @@ class SimpleDisease2MolWorkflow(BaseStableFlow):
         pdb_ids = await retrieve_targets_from_disease(disease)
         writer(write_tool_data(SUBSTEP_TOOL[0], pdb_ids))
         
-        if not isinstance(pdb_ids, list):
-            logger.error("获取疾病相关PDB编号失败")
-            return {"pdbs_with_requirements": []}
-            
         # 2. 获取简介并大模型分析打分，选出前三
         writer(write_mix_data(SUBSTEP_TOOL[1]))
         top_pdbs = await analyze_pdbs_with_llm(pdb_ids, disease)

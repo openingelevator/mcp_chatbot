@@ -52,9 +52,9 @@ async def retrieve_targets_from_disease(disease: str):
             pdb_ids = response.json()["targets"]
             logger.info("已获取到的pdb_ids", pdb_ids)
             return pdb_ids
-        return {"status": "error", "message": "请求失败"}
+        return {"error": "提取疾病相关PDB编号时出错，请求失败"}
     except Exception as e:
-        return {"status": "error", "message": str(e)}
+        return {"error": f"提取疾病相关PDB编号时出错: {str(e)}"}
     
 def query_pubmed_ids(pdb_ids):
     url = "https://data.rcsb.org/graphql"
@@ -121,6 +121,13 @@ async def analyze_pdbs_with_llm(pdb_ids, disease):
     同时支持并行处理和实时返回单个PDB的分析结果。
     """
     logger.info("获取简介并进行分析打分，提取评分前三的PDB信息")
+    
+    if not pdb_ids:
+        return {"error": "分析PDB时出错，PDB编号列表为空"}
+    
+    if isinstance(pdb_ids, dict) and pdb_ids.get("error"):
+        return {"error": f"分析PDB时出错: {pdb_ids.get('error')}"}
+    
     api_model = APIModel()
     # 批量获取摘要
     abstracts = await get_abstracts_for_pdbs(pdb_ids)

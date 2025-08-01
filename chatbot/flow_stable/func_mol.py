@@ -38,7 +38,7 @@ async def query_similar_molecules(molecule_requirements) -> Dict[str, Any]:
             return molecules
         except Exception as e:
             logger.error(f"批量查询相似分子时出错: {str(e)}")
-            return []
+            return {"error": f"批量查询相似分子时出错: {str(e)}"}
         
 async def filter_molecules(molecule_requirements, similar_molecules) -> Dict[str, Any]:
     """从相似分子中筛选符合要求的分子"""
@@ -46,9 +46,11 @@ async def filter_molecules(molecule_requirements, similar_molecules) -> Dict[str
     llm = APIModel()
     molecules_list = similar_molecules
     
-    # 检查输入数据
-    if not molecules_list or not isinstance(molecules_list, list):
-        return {}
+    if not molecules_list:
+        return {"error": "筛选分子时出错，分子列表为空"}
+    
+    if isinstance(molecules_list, dict) and molecules_list.get("error"):
+        return {"error": f"筛选分子时出错: {molecules_list.get('error')}"}
     
     # 参数设置
     num_groups = 10
@@ -63,7 +65,7 @@ async def filter_molecules(molecule_requirements, similar_molecules) -> Dict[str
     if len(unique_molecules) < total_needed:
         possible_groups = len(unique_molecules) // group_size
         if possible_groups == 0:
-            return {}
+            return {"error": "分子数量不足，无法进行筛选"}
         num_groups = possible_groups
         logger.info(f"分子数量不足，调整为{num_groups}组")
     
@@ -130,7 +132,7 @@ async def filter_molecules(molecule_requirements, similar_molecules) -> Dict[str
         
     except Exception as e:
         logger.error(f"批量处理时出错: {str(e)}")
-        return {}
+        return {"error": f"批量筛选分子时出错: {str(e)}"}
     
 
 async def moltransformer_generation(filtered_molecules) -> Dict[str, Any]:
@@ -138,6 +140,13 @@ async def moltransformer_generation(filtered_molecules) -> Dict[str, Any]:
     logger.info('使用MolTransformer生成新分子')
     import time
     start = time.time()
+    
+    if not filtered_molecules:
+        return {"error": "生成分子时出错，分子列表为空"}
+    
+    if isinstance(filtered_molecules, dict) and filtered_molecules.get("error"):
+        return {"error": f"生成分子时出错: {filtered_molecules.get('error')}"}
+    
     smiles_list = [m["smiles"] for m in filtered_molecules]
 
     url = "http://101.126.67.113:8444/moltrans"
@@ -184,6 +193,9 @@ async def edit_molecules(generated) -> Dict[str, Any]:
     """编辑生成的分子以优化其性质，跳过非法 token，支持结果去重"""
     logger.info('编辑生成的分子以优化其性质')
     import re
+    
+    if not generated:
+        return {"error": "编辑分子时出错，分子列表为空"}
 
     ALLOWED_TOKENS = {
         "<pad>", "$", "^", "#", "(", ")", "-", "1", "2", "3", "4", "5", "6", "7", "8", "9", "=",
@@ -210,8 +222,11 @@ async def edit_molecules(generated) -> Dict[str, Any]:
 
     # 展平所有 SMILES
     for entry in generated:
-        all_generated_smiles.extend(entry["generated"])
+        all_generated_smiles.extend(entry.get("generated", []))
 
+    if not all_generated_smiles:
+        return {"error": "编辑分子时出错，生成的分子列表为空"}
+    
     # 过滤掉含非法 token 的 SMILES
     valid_smiles = [smile for smile in all_generated_smiles if is_valid_smiles(smile)]
 
@@ -272,7 +287,7 @@ async def edit_molecules(generated) -> Dict[str, Any]:
 async def predict_and_select_molecules(edited_molecules) -> Dict[str, Any]:
     """调用性质预测API并选择最优分子"""
     if not edited_molecules:
-        return []
+        return {"error": "预测分子性质时出错，分子列表为空"}
 
     logger.info(f"🔍 正在预测 {len(edited_molecules)} 个分子的性质...")
 
@@ -285,7 +300,7 @@ async def predict_and_select_molecules(edited_molecules) -> Dict[str, Any]:
             prediction_results = response.json()
     except Exception as e:
         logger.error(f"❌ 性质预测请求失败: {e}")
-        return []
+        return {"error": f"性质预测请求失败: {e}"}
 
     logger.info(f"✅ API 返回 {len(prediction_results)} 条结果")
 
@@ -343,7 +358,10 @@ async def optimize_molecules(selected_molecules) -> Dict[str, Any]:
     start = time.time()
 
     if not selected_molecules:
-        return {"optimized_molecules": []}
+        return {"error": "优化分子时出错，分子列表为空"}
+    
+    if isinstance(selected_molecules, dict) and selected_molecules.get("error"):
+        return {"error": f"优化分子时出错: {selected_molecules.get('error')}"}
 
     logger.info(f"开始优化{len(selected_molecules)}个选定分子")
 
@@ -368,11 +386,11 @@ async def optimize_molecules(selected_molecules) -> Dict[str, Any]:
             optimized_smiles = deduped_smiles[:5]
     except Exception as e:
         logger.error(f"[优化API出错] {e}")
-        return []
+        return {"error": f"优化分子时出错: {e}"}
 
     if not optimized_smiles:
         logger.error("⚠️ 无优化后分子可用")
-        return []
+        return {"error": "优化分子时出错，分子列表为空"}
 
     # 调用性质预测 API
     predict_url = "http://101.126.67.113:8010/predict"
@@ -383,7 +401,7 @@ async def optimize_molecules(selected_molecules) -> Dict[str, Any]:
             prediction_results = response.json()
     except Exception as e:
         logger.error(f"❌ 性质预测请求失败: {e}")
-        return []
+        return {"error": f"性质预测请求失败: {e}"}
 
     # 整理预测结果
     optimized_molecules = []
