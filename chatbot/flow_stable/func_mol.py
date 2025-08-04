@@ -34,7 +34,6 @@ async def query_similar_molecules(molecule_requirements) -> Dict[str, Any]:
                         molecules.append(mol["smiles"])
             
             logger.info(f"查询到{len(molecules)}个相似分子")
-            logger.info(f"相似分子列表: {molecules}")
             return molecules
         except Exception as e:
             logger.error(f"批量查询相似分子时出错: {str(e)}")
@@ -127,7 +126,7 @@ async def filter_molecules(molecule_requirements, similar_molecules) -> Dict[str
         final_result = {
             "selected_molecules": selected_results
         }
-        logger.info(f"分子筛选结果: {final_result}")
+        logger.info(f"分子筛选完成")
         return final_result
         
     except Exception as e:
@@ -186,7 +185,6 @@ async def moltransformer_generation(filtered_molecules) -> Dict[str, Any]:
     end = time.time()
     
     logger.info(f'time:{end-start}')
-    logger.info(f"分子生成结果: {generated}")
     return generated
     
 async def edit_molecules(generated) -> Dict[str, Any]:
@@ -281,7 +279,6 @@ async def edit_molecules(generated) -> Dict[str, Any]:
                     edited_molecules.append(smile)
                     seen.add(smile)
         logger.info(f"预测性质完成，共 {len(edited_molecules)} 个分子")
-        logger.info(f"分子编辑结果: {edited_molecules}")
     return edited_molecules
 
 async def predict_and_select_molecules(edited_molecules) -> Dict[str, Any]:
@@ -347,7 +344,6 @@ async def predict_and_select_molecules(edited_molecules) -> Dict[str, Any]:
         })
 
     logger.info(f"已选择 {len(selected)} 个最优分子")
-    logger.info(f"性质预测结果: {selected}")
     return selected
 
 async def optimize_molecules(selected_molecules) -> Dict[str, Any]:
@@ -419,5 +415,4 @@ async def optimize_molecules(selected_molecules) -> Dict[str, Any]:
     end = time.time()
     logger.info(f"⏱️ 分子优化运行时间: {end - start:.2f} 秒")
     logger.info(f"共优化出 {len(optimized_molecules)} 个分子结构")
-    logger.info(f"优化结构生成结果: {optimized_molecules}")
     return optimized_molecules

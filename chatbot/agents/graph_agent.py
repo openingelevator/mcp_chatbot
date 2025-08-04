@@ -61,7 +61,6 @@ class GraphAgent:
         # 添加节点
         workflow.add_node("agent", self._agent_node)
         workflow.add_node("mcp_call", self._mcp_call_node)
-        logger.debug("已添加 agent 和 mcp_call 节点")
         
         # 设置条件边
         workflow.add_conditional_edges(
@@ -72,11 +71,9 @@ class GraphAgent:
                 "end": END
             }
         )
-        logger.debug("已设置条件边")
         
         # 设置边
         workflow.add_edge("mcp_call", "agent")
-        logger.debug("已设置 mcp_call 到 agent 的边")
         
         # 设置入口节点
         workflow.set_entry_point("agent")
@@ -107,8 +104,7 @@ class GraphAgent:
         # 调用模型
         try:
             response = await self.llm_with_tools.ainvoke(messages)
-            logger.info(f"LLM 响应: {response}")
-            logger.debug(f"LLM 响应类型: {type(response).__name__}")
+            logger.debug(f"LLM 响应: {response}")
             
             # 更新状态
             new_state = {
@@ -250,5 +246,5 @@ class GraphAgent:
             return {
                 "session_id": session_id,
                 "iterations": 0,
-                "messages": initial_state["messages"]
+                "messages": final_state["messages"] + [AIMessage(content=error_msg)]
             } 

@@ -167,6 +167,6 @@ async def optimize_molecules_for_pdbs(pdbs_with_requirements, disease_name=None)
     # 并发处理所有PDB
     tasks = [process_single_pdb(pdb_info) for pdb_info in pdbs_with_requirements]
     results = await asyncio.gather(*tasks)
-    logger.info(f"pdb分子优化结果: {results}")
+    logger.info(f"pdb分子优化完成")
     return results
     

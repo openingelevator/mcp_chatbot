@@ -68,7 +68,6 @@ class StreamGraphAgent:
         # 添加节点
         workflow.add_node("agent", self._agent_node)
         workflow.add_node("mcp_call", self._mcp_call_node)
-        logger.debug("已添加 agent 和 mcp_call 节点")
         
         # 设置条件边
         workflow.add_conditional_edges(
@@ -79,11 +78,8 @@ class StreamGraphAgent:
                 "end": END
             }
         )
-        logger.debug("已设置条件边")
-        workflow.add_edge("agent", END)
         # # 设置边
         workflow.add_edge("mcp_call", "agent")
-        logger.debug("已设置 mcp_call 到 agent 的边")
         
         # 设置入口节点
         workflow.set_entry_point("agent")
@@ -170,8 +166,8 @@ class StreamGraphAgent:
             else:
                 response = AIMessage(content=response_content)
             
-            logger.info(f"LLM 响应: {response}")
-            logger.debug(f"LLM 响应类型: {type(response).__name__}")
+            logger.debug(f"LLM 响应: {response}")
+            
             yield StreamEvent(
                     type=StreamEventType.CONTENT_BLOCK_STOP,
                     data={"index": state["iterations"], "content_type": ContentType.CONTENT},
@@ -235,7 +231,6 @@ class StreamGraphAgent:
                 # 执行 MCP 工具调用
                 tool_result = await self.available_tools.execute(name=tool_name, tool_input=tool_args)
                 logger.info(f"MCP 工具 {tool_name} 调用成功")
-                logger.debug(f"工具输出: {tool_result.output}")
                 
                 if tool_name == "mcp_AI4S_get_electron_microscope_recognize":
                     try:
@@ -298,7 +293,6 @@ class StreamGraphAgent:
         
         # 按顺序添加所有工具响应
         new_messages.extend(tool_responses)
-        # logger.info(f"MCP 调用节点完成 - 新消息: {new_messages}")
         yield StreamEvent(
                 type=StreamEventType.TOOL_END,
                 data={"index": state["iterations"], "content_type": ContentType.TOOL},

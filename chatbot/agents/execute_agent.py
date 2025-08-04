@@ -70,7 +70,6 @@ class PlanExecuteAgent():
         # 添加节点
         workflow.add_node("plan_execute", self._plan_execute_node)
         workflow.add_node("tool_call", self._tool_call_node)
-        logger.debug("已添加 plan_execute 和 tool_call 节点")
         
         # 设置条件边
         workflow.add_conditional_edges(
@@ -81,11 +80,9 @@ class PlanExecuteAgent():
                 "end": END
             }
         )
-        logger.debug("已设置条件边")
         
         # 设置边
         workflow.add_edge("tool_call", "plan_execute")
-        logger.debug("已设置 tool_call 到 plan_execute 的边")
         
         # 设置入口节点
         workflow.set_entry_point("plan_execute")
@@ -118,7 +115,7 @@ class PlanExecuteAgent():
     async def _plan_execute_node(self, state: WorkflowState) -> AsyncGenerator[WorkflowState, None]:
         """Agent 节点：调用模型"""
         messages = state["messages"] + [SystemMessage(content=self.next_step_prompt.format(task_description=self.task_description))]
-        logger.info(f"执行 agent 节点 - 会话ID: {state['session_id']}, 迭代次数: {state['iterations']}")
+        logger.info(f"执行 plan_execute 节点 - 会话ID: {state['session_id']}, 迭代次数: {state['iterations']}")
         logger.debug(f"当前消息数量: {len(messages)}")
         yield StreamEvent(
                     type=StreamEventType.CONTENT_BLOCK_START,
@@ -170,8 +167,7 @@ class PlanExecuteAgent():
                 response = AIMessage(content=response_content, additional_kwargs={"tool_calls": tool_calls})
             else:
                 response = AIMessage(content=response_content)
-            logger.info(f"LLM 响应: {response}")
-            logger.debug(f"LLM 响应类型: {type(response).__name__}")
+            logger.debug(f"LLM 响应: {response}")
             yield StreamEvent(
                     type=StreamEventType.CONTENT_BLOCK_STOP,
                     data={"index": state["iterations"], "content_type": ContentType.CONTENT},
@@ -184,7 +180,7 @@ class PlanExecuteAgent():
                 "iterations": state["iterations"] + 1,
                 "session_id": state["session_id"]
             }
-            logger.debug(f"agent 节点完成 - 新迭代次数: {new_state['iterations']}")
+            logger.debug(f"plan_execute 节点完成 - 新迭代次数: {new_state['iterations']}")
             self.set_graph_state(new_state)
             yield new_state
             
@@ -244,7 +240,6 @@ class PlanExecuteAgent():
                 # 执行 MCP 工具调用
                 tool_result = await self.available_tools.execute(name=tool_name, tool_input=tool_args)
                 logger.info(f"MCP 工具 {tool_name} 调用成功")
-                # logger.debug(f"工具输出: {tool_result}")
                 
                 if tool_name == "mcp_AI4S_get_electron_microscope_recognize":
                     try:
@@ -310,7 +305,6 @@ class PlanExecuteAgent():
         
         # 按顺序添加所有工具响应
         new_messages.extend(tool_responses)
-        # logger.info(f"MCP 调用节点完成 - 新消息: {new_messages}")
         yield StreamEvent(
                 type=StreamEventType.TOOL_END,
                 data={"index": state["iterations"], "content_type": ContentType.TOOL},
@@ -343,7 +337,7 @@ class PlanExecuteAgent():
         logger.info(f"开始新的会话 - 会话ID: {session_id}")
         if len(initial_state["messages"]) > 0 and initial_state["messages"][0].content != self.system_prompt:
             initial_state["messages"] = [SystemMessage(content=self.system_prompt)] + initial_state["messages"]
-        # logger.info(f"初始状态: {initial_state}")
+            
         try:
             # 运行图
             logger.info("开始执行工作流图")

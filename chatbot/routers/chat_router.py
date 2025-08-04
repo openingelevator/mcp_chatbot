@@ -47,7 +47,6 @@ async def chat_with_mcp(request: ChatRequest, background_tasks: BackgroundTasks)
         logger.info(f"历史消息数: {len(history_messages)}")
         # 将messages转换为BaseMessage
         messages = convert_messages_to_langchain(messages)
-        logger.info(f"messages: {messages}")
         initial_state = WorkflowState(
             messages=messages,
             iterations=0,
@@ -137,7 +136,6 @@ async def chat_with_mcp_stream(request: ChatRequest, background_tasks: Backgroun
         logger.info(f"历史消息数: {len(history_messages)}")
         # 将messages转换为BaseMessage
         messages = convert_messages_to_langchain(messages)
-        logger.info(f"messages: {messages}")
         # 创建初始状态
         initial_state = WorkflowState(
             messages=messages,

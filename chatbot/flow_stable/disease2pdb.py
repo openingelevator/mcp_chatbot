@@ -163,7 +163,6 @@ async def analyze_pdbs_with_llm(pdb_ids, disease):
     pdb_infos.sort(key=lambda x: x['score'], reverse=True)
     top_results = pdb_infos[:3]
     logger.info(f"已获取 {len(top_results)} 个PDB信息")
-    logger.info(f"top pdbs: {top_results}")
     # 最后返回汇总结果
     return top_results
 
@@ -202,5 +201,5 @@ async def analyze_ligand_requirements_with_llm(disease, top_pdbs):
     # 创建所有PDB分析任务
     tasks = [analyze_ligand_requirements(disease, pdb_info) for pdb_info in top_pdbs]
     results = await asyncio.gather(*tasks)
-    logger.info(f"PDB分析任务结果: {results}")
+    logger.info(f"PDB分析任务完成")
     return results

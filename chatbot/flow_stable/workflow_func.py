@@ -189,7 +189,8 @@ class OPVMolWorkflow(BaseStableFlow):
         
         # 1. 分析优化后的分子
         optimized_molecules = state["optimized_molecules"]
-        
+        if isinstance(optimized_molecules, dict) and optimize_molecules.get("error"):
+            optimize_molecules = []
         if not optimized_molecules:
             analysis_result = "没有有效的分子数据可供分析"
         else:
