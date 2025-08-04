@@ -3,6 +3,8 @@ import json
 from loguru import logger
 
 from chatbot.agents.stream_graph_agent import StreamGraphAgent
+from chatbot.flow_stable.workflow_func import OPVMolWorkflow
+from chatbot.flow_stable.workflow_test import SimpleDisease2MolWorkflow
 
 from .llm_agent import BaseLLMAgent, load_by_type, LLMType
 from ..flow.planning import PlanningFlow
@@ -22,8 +24,30 @@ class AgentRouter:
         
         # 定义agent信息
         self.agent_infos = {
-            "graph_agent": "can handle simple tasks that don't require multiple steps or tools",
-            "planning_flow": "can handle complex tasks that require multiple steps or tools, such as electron recognition tasks"
+            "graph_agent": (
+                "A lightweight agent designed to handle simple, single-step tasks that do not require "
+                "complex reasoning or the use of external tools. Suitable for straightforward queries, "
+                "information retrieval, or basic decision-making processes where multi-step planning is unnecessary."
+            ),
+            "planning_flow": (
+                "An advanced agent capable of managing complex, multi-step tasks that may involve "
+                "tool orchestration, logical reasoning, and sequential decision-making. Ideal for tasks such as "
+                "electron recognition tasks, property prediction workflows, or any process requiring "
+                "planning across multiple stages and tools."
+            ),
+            "disease2mol_flow": (
+                "A specialized agent that translates disease targets (e.g., lung cancer, Alzheimer's disease) "
+                "into actionable drug discovery workflows. Given a disease, "
+                "it retrieves relevant structural data (PDB files) and known ligands, identifies binding sites, "
+                "and recommends potential drug candidates. "
+            ),
+            "opv_mol_flow": (
+                "A specialized agent dedicated to organic photovoltaic (OPV) material design. Given user specifications such as "
+                "desired bandgap, absorption spectrum, solubility, or charge transport properties, it generates novel "
+                "molecular structures tailored for OPV applications. The agent optimizes molecules for key performance metrics "
+                "including light absorption efficiency, energy level alignment (HOMO/LUMO), and stability, accelerating the "
+                "discovery of high-performance organic semiconductors for solar cell technologies."
+            )
         }
         
     async def initialize(self, llm_type: LLMType = 'GPT'):
@@ -56,6 +80,22 @@ class AgentRouter:
             self.initialized_agents.add("planning_flow")
             logger.info("Planning Flow初始化完成")
     
+    async def _initialize_disease2mol_flow(self):
+        """按需初始化Disease2Mol Flow"""
+        if "disease2mol_flow" not in self.initialized_agents:
+            logger.info("正在初始化Disease2Mol Flow...")
+            self.disease2mol_flow = SimpleDisease2MolWorkflow()
+            self.initialized_agents.add("disease2mol_flow")
+            logger.info("Disease2Mol Flow初始化完成")
+    
+    async def _initialize_opv_mol_flow(self):
+        """按需初始化OPV Mol Flow"""
+        if "opv_mol_flow" not in self.initialized_agents:
+            logger.info("正在初始化OPV Mol Flow...")
+            self.opv_mol_flow = OPVMolWorkflow()
+            self.initialized_agents.add("opv_mol_flow")
+            logger.info("OPV Mol Flow初始化完成")
+    
     async def route(self, query: str) -> Union[StreamGraphAgent, PlanningFlow]:
         """使用LLM根据用户查询选择合适的agent或flow，并返回实例"""
         # 确保LLM Agent已初始化
@@ -66,7 +106,10 @@ class AgentRouter:
         from chatbot.prompt.agent_router import SYSTEM_PROMPT
         
         # 准备agent信息
-        agent_info_text = "\n".join([f"- {name}: {desc}" for name, desc in self.agent_infos.items()])
+        agent_info_text = "\n".join([
+            f"- {name}: {' '.join(desc) if isinstance(desc, tuple) else desc}"
+            for name, desc in self.agent_infos.items()
+        ])
         
         # 构建系统提示
         system_prompt = SYSTEM_PROMPT.format(
@@ -94,13 +137,20 @@ class AgentRouter:
         logger.info(f"路由决策：将查询'{query}'路由到{response}处理")
         
         # 根据响应初始化并返回对应的agent
-        if response == "graph_agent":
-            await self._initialize_graph_agent()
-            return self.stream_graph_agent
-        elif response == "planning_flow":
-            await self._initialize_planning_flow()
-            return self.planning_flow
-        else:
-            # 默认情况，返回graph_agent
-            await self._initialize_graph_agent()
-            return self.stream_graph_agent
+        match response:
+            case "graph_agent":
+                await self._initialize_graph_agent()
+                return response, self.stream_graph_agent
+            case "planning_flow":
+                await self._initialize_planning_flow()
+                return response, self.planning_flow
+            case "disease2mol_flow":
+                await self._initialize_disease2mol_flow()
+                return response, self.disease2mol_flow
+            case "opv_mol_flow":
+                await self._initialize_opv_mol_flow()
+                return response, self.opv_mol_flow
+            case _:
+                # 默认情况，返回 graph_agent
+                await self._initialize_graph_agent()
+                return response, self.stream_graph_agent

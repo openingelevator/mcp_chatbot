@@ -3,7 +3,7 @@ from langchain_openai import AzureChatOpenAI
 from langgraph.graph import StateGraph, END
 from loguru import logger
 from chatbot.flow_stable.api_model import APIModel
-from chatbot.agents.state import OPVWorkflowState as WorkflowState
+from chatbot.models.state import OPVWorkflowState as WorkflowState
 from pydantic import BaseModel
 
 from chatbot.flow_stable.base import BaseStableFlow

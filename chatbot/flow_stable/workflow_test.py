@@ -4,7 +4,7 @@ from chatbot.flow_stable.base import BaseStableFlow
 from chatbot.flow_stable.disease2pdb import analyze_ligand_requirements_with_llm, analyze_pdbs_with_llm, retrieve_targets_from_disease
 from chatbot.flow_stable.pdb2mol import optimize_molecules_for_pdbs
 from chatbot.flow_stable.api_model import APIModel
-from chatbot.agents.state import MoleculeWorkflowState as WorkflowState
+from chatbot.models.state import MoleculeWorkflowState as WorkflowState
 from loguru import logger
 from langgraph.config import get_stream_writer
 from langchain_core.messages import AIMessage

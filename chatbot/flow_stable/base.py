@@ -4,8 +4,8 @@ from typing import Any, AsyncGenerator, Dict, List, Literal, cast
 from langchain_openai import AzureChatOpenAI
 from langgraph.graph import StateGraph
 from loguru import logger
-from chatbot.agents.state import WorkflowState
-from chatbot.agents.stream_event import ContentType, StreamEvent, StreamEventType
+from chatbot.models.state import WorkflowState
+from chatbot.models.stream_event import ContentType, StreamEvent, StreamEventType
 from langchain_core.messages import BaseMessage, AIMessageChunk, AIMessage, SystemMessage
 from langgraph.types import Command
 from langgraph.config import get_stream_writer

@@ -8,14 +8,14 @@ from langchain_core.messages import HumanMessage
 from chatbot.agents.agent_router import AgentRouter
 from chatbot.flow_stable.workflow_func import OPVMolWorkflow
 from chatbot.flow_stable.workflow_test import SimpleDisease2MolWorkflow
-from ..agents.langchain_agent import LangChainAgent
+from chatbot.models.init_state_factory import StateFactory
 from ..agents.graph_agent import GraphAgent
 from ..agents.stream_graph_agent import StreamGraphAgent, StreamEventType
 from ..models.chat_message_api import ChatRequest, ChatResponse, MCPChatResponse
 from ..services.message_service import MessageService
 from utils.api_response import ApiResponse
 from utils.message_converter import convert_messages_to_langchain, convert_langchain_to_response
-from ..agents.state import MoleculeWorkflowState, OPVWorkflowState, WorkflowState
+from ..models.state import MoleculeWorkflowState, OPVWorkflowState, WorkflowState
 from ..flow.planning import PlanningFlow
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -259,7 +259,7 @@ async def agent_flow(request: ChatRequest):
     try:
         agent_router = AgentRouter()
        
-        agent = await agent_router.route(request.message_content)
+        agent_type, agent = await agent_router.route(request.message_content)
         # 准备初始状态
         logger.info(f"开始处理会话 {session_id} 的流式请求")
         history_messages = await message_service.get_history_messages(session_id)
@@ -273,12 +273,12 @@ async def agent_flow(request: ChatRequest):
             
         messages = history_messages + [user_query]
         messages = convert_messages_to_langchain(messages)
-        logger.info(f"messages: {messages}")
-        initial_state = WorkflowState(
-            messages=messages,
-            iterations=0,
-            session_id=session_id
-        )                
+        initial_state = StateFactory.create_state(
+            state_type=agent_type,
+            session_id=session_id,
+            history_messages=messages,
+            user_input=request.message_content
+        ) 
         
         return StreamingResponse(
             generate(request, initial_state, agent),

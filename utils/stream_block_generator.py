@@ -1,8 +1,8 @@
 from datetime import datetime
 import json
 from typing import AsyncGenerator, Any
-from chatbot.agents.state import WorkflowState
-from chatbot.agents.stream_event import StreamEvent, StreamEventType, ContentType
+from chatbot.models.state import WorkflowState
+from chatbot.models.stream_event import StreamEvent, StreamEventType, ContentType
 
 async def generate_content_block(state: WorkflowState, text_content: str = None, tool_content: dict = None) -> AsyncGenerator[StreamEvent, None]:
     yield StreamEvent(

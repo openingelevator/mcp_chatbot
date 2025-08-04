@@ -8,12 +8,12 @@ from langchain_openai import AzureChatOpenAI
 import json
 from loguru import logger
 
-from chatbot.agents.stream_event import StreamEvent
+from chatbot.models.stream_event import StreamEvent
 from chatbot.tools.mcp import MCPClients, load_mcp_clients
 from chatbot.tools.python_execute import PythonExecute
 from chatbot.tools.tool_collection import ToolCollection
 from config.settings import settings
-from chatbot.agents.state import WorkflowState
+from chatbot.models.state import WorkflowState
 from utils.message_converter import convert_langchain_to_response
 
 class GraphAgent:

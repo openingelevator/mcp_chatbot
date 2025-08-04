@@ -12,8 +12,8 @@ from chatbot.tools.planning import PlanningTool
 from langchain_openai import AzureChatOpenAI
 from config.settings import settings
 from chatbot.agents.execute_agent import PlanExecuteAgent
-from chatbot.agents.state import AgentState, WorkflowState
-from chatbot.agents.stream_event import StreamEvent, StreamEventType, ContentType
+from chatbot.models.state import AgentState, WorkflowState
+from chatbot.models.stream_event import StreamEvent, StreamEventType, ContentType
 from utils.message_converter import convert_langchain_to_response
 
 

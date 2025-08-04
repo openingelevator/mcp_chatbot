@@ -14,7 +14,7 @@ async def lifespan(app: FastAPI):
     
     yield
     
-    # await shutdown_databases()
+    await shutdown_databases()
 
 app = FastAPI(
     title="MCP Chatbot API",
