@@ -1,10 +1,13 @@
-from typing import Dict, Any, Optional, List, Union
+from datetime import datetime
+from typing import AsyncGenerator, Dict, Any, Optional, List, Union
 import json
 from loguru import logger
 
 from chatbot.agents.stream_graph_agent import StreamGraphAgent
 from chatbot.flow_stable.workflow_func import OPVMolWorkflow
 from chatbot.flow_stable.workflow_test import SimpleDisease2MolWorkflow
+from chatbot.models.stream_event import ContentType, StreamEvent, StreamEventType
+from chatbot.tools.agent_choose import AgentChoose
 
 from .llm_agent import load_by_type
 from ..flow.planning import PlanningFlow
@@ -20,6 +23,7 @@ class AgentRouter:
         self.stream_graph_agent: Optional[StreamGraphAgent] = None
         self.planning_flow: Optional[PlanningFlow] = None
         self.initialized_agents = set()
+        self.route_res: Dict[str, Any] = {}
         
         # 定义agent信息
         self.agent_infos = {
@@ -53,7 +57,8 @@ class AgentRouter:
         """初始化路由器，只初始化LLM Agent用于路由决策"""
         logger.info("正在初始化AgentRouter...")
         # 只初始化LLM Agent用于路由决策
-        self.llm_agent = load_by_type(llm_type)
+        llm_agent = load_by_type(llm_type)
+        self.llm_agent = llm_agent.bind_tools([AgentChoose().to_param()])
         logger.info(f"已初始化LLM Agent，类型：{llm_type}")
         
         logger.info("AgentRouter基础初始化完成")
@@ -92,8 +97,16 @@ class AgentRouter:
             self.initialized_agents.add("opv_mol_flow")
             logger.info("OPV Mol Flow初始化完成")
     
-    async def route(self, query: str):
+    async def route(self, request) -> AsyncGenerator[StreamEvent, None]:
         """使用LLM根据用户查询选择合适的agent或flow，并返回实例"""
+        query = request.message_content.strip()
+        session_id = request.session_id
+        yield StreamEvent(
+            type=StreamEventType.CONTENT_BLOCK_START,
+            data={"index": -1, "content_type": ContentType.CONTENT},
+            session_id=session_id,
+            timestamp=datetime.now().isoformat()
+        )
         # 确保LLM Agent已初始化
         if not self.llm_agent:
             await self.initialize(llm_type='gpt')
@@ -120,30 +133,65 @@ class AgentRouter:
         ]
         
         # 调用LLM进行路由决策
-        response = await self.llm_agent.ainvoke(messages)
-        response = response.content.strip()
+        response_content = ''
+        tool_calls = {}
+        async for chunk in self.llm_agent.astream(messages):
+            if hasattr(chunk, 'content') and chunk.content:
+                response_content += chunk.content
+                yield StreamEvent(
+                    type=StreamEventType.CONTENT_BLOCK_DELTA,
+                    data={"index": -1, "content_type": ContentType.TEXT_DELTA, "content": chunk.content},
+                    session_id=session_id,
+                    timestamp=datetime.now().isoformat()
+                )
+            if hasattr(chunk, 'additional_kwargs') and chunk.additional_kwargs:
+                if 'tool_calls' in chunk.additional_kwargs:
+                    for tool_call in chunk.additional_kwargs['tool_calls']:
+                        idx = tool_call["index"]
+                        if idx not in tool_calls:
+                            tool_calls[idx] = tool_call
+                        else:
+                            tool_calls[idx]['function']['arguments'] += tool_call['function']['arguments']
+            
+        tool_calls = [tool_call for tool_call in tool_calls.values() if tool_call['id'] is not None]
+        agent_name = ''
+        for tool_call in tool_calls:
+            tool_name = tool_call["function"]["name"]
+            if tool_name == "agent_choose":
+                tool_args = json.loads(tool_call["function"]["arguments"])
+                agent_name = tool_args.get("agent_name")
+                
+        yield StreamEvent(
+                type=StreamEventType.CONTENT_BLOCK_STOP,
+                data={"index": -1, "content_type": ContentType.CONTENT},
+                session_id=session_id,
+                timestamp=datetime.now().isoformat()
+            )
+        logger.info(f"AgentRouter路由结果为: {agent_name}")
+        
         # 验证响应是否为有效的agent/flow名称
-        if response not in self.agent_infos:
-            logger.warning(f"LLM返回了无效的agent名称: {response}，默认使用graph_agent")
-            response = "graph_agent"
+        if agent_name not in self.agent_infos:
+            logger.warning(f"LLM返回了无效的agent名称: {agent_name}，默认使用graph_agent")
+            agent_name = "graph_agent"
         
-        logger.info(f"路由决策：将查询'{query}'路由到{response}处理")
-        
+        logger.info(f"路由决策：将查询'{query}'路由到{agent_name}处理")
+        self.route_res['route_analysis'] = response_content
+        self.route_res['agent_type'] = agent_name
         # 根据响应初始化并返回对应的agent
-        match response:
+        match agent_name:
             case "graph_agent":
                 await self._initialize_graph_agent()
-                return response, self.stream_graph_agent
+                self.route_res["agent"] = self.stream_graph_agent
             case "planning_flow":
                 await self._initialize_planning_flow()
-                return response, self.planning_flow
+                self.route_res["agent"] = self.planning_flow 
             case "disease2mol_flow":
                 await self._initialize_disease2mol_flow()
-                return response, self.disease2mol_flow
+                self.route_res["agent"] = self.disease2mol_flow
             case "opv_mol_flow":
                 await self._initialize_opv_mol_flow()
-                return response, self.opv_mol_flow
+                self.route_res["agent"] = self.opv_mol_flow
             case _:
                 # 默认情况，返回 graph_agent
                 await self._initialize_graph_agent()
-                return response, self.stream_graph_agent
+                self.route_res["agent"] = self.stream_graph_agent
