@@ -4,6 +4,7 @@ from typing import Any, AsyncGenerator, Dict, List, Literal, cast
 from langchain_openai import AzureChatOpenAI
 from langgraph.graph import StateGraph
 from loguru import logger
+from chatbot.agents.llm_agent import load_by_type
 from chatbot.models.state import WorkflowState
 from chatbot.models.stream_event import ContentType, StreamEvent, StreamEventType
 from langchain_core.messages import BaseMessage, AIMessageChunk, AIMessage, SystemMessage
@@ -22,13 +23,7 @@ class BaseStableFlow(ABC):
         self.plan: Dict[str, Any] = init_plan
         self.workflow: StateGraph = None
         self.msg_list: List = []
-        self.llm = AzureChatOpenAI(
-                azure_deployment=settings.llm.gpt['4o']['model'],
-                openai_api_version=settings.llm.gpt['4o']['api_version'],
-                azure_endpoint=settings.llm.gpt['4o']['endpoint'],
-                api_key=settings.llm.gpt['4o']['api_key'],
-                temperature=0.3
-            )
+        self.llm = load_by_type(llm_type="gpt")
     @abstractmethod    
     def _create_graph(self) -> StateGraph:
         pass

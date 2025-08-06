@@ -184,7 +184,6 @@ async def plan_flow(request: ChatRequest, background_tasks: BackgroundTasks):
             
         messages = history_messages + [user_query]
         messages = convert_messages_to_langchain(messages)
-        logger.info(f"messages: {messages}")
         initial_state = WorkflowState(
             messages=messages,
             iterations=0,

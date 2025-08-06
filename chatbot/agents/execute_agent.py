@@ -2,6 +2,7 @@ from enum import Enum
 from typing import Annotated, Dict, List, TypedDict, Any, AsyncGenerator
 from langchain_core.messages import BaseMessage, AIMessage, ToolMessage, SystemMessage
 from langgraph.graph import StateGraph, END
+from chatbot.agents.llm_agent import load_by_type
 from chatbot.tools.mcp import MCPClients, load_mcp_clients, server_configs
 from chatbot.tools.tool_collection import ToolCollection
 from chatbot.tools.python_execute import PythonExecute
@@ -30,14 +31,7 @@ class PlanExecuteAgent():
         self.connected_servers: Dict[str, str] = {}
         
         # 初始化 LLM
-        self.llm = AzureChatOpenAI(
-            azure_deployment=settings.llm.gpt['4o']['model'],
-            openai_api_version=settings.llm.gpt['4o']['api_version'],
-            azure_endpoint=settings.llm.gpt['4o']['endpoint'],
-            api_key=settings.llm.gpt['4o']['api_key'],
-            temperature=0.3,
-            streaming=True
-        )
+        self.llm = load_by_type(llm_type="gpt")
         self.system_prompt = SYSTEM_PROMPT
         self.next_step_prompt = NEXT_STEP_PROMPT
         # 创建图

@@ -6,7 +6,7 @@ from chatbot.agents.stream_graph_agent import StreamGraphAgent
 from chatbot.flow_stable.workflow_func import OPVMolWorkflow
 from chatbot.flow_stable.workflow_test import SimpleDisease2MolWorkflow
 
-from .llm_agent import BaseLLMAgent, load_by_type, LLMType
+from .llm_agent import load_by_type
 from ..flow.planning import PlanningFlow
 
 class AgentRouter:
@@ -16,10 +16,9 @@ class AgentRouter:
     
     def __init__(self):
         """初始化AgentRouter"""
-        self.llm_agent: Optional[BaseLLMAgent] = None
+        self.llm_agent = None
         self.stream_graph_agent: Optional[StreamGraphAgent] = None
         self.planning_flow: Optional[PlanningFlow] = None
-        self.llm_type: LLMType = 'GPT'
         self.initialized_agents = set()
         
         # 定义agent信息
@@ -50,12 +49,9 @@ class AgentRouter:
             )
         }
         
-    async def initialize(self, llm_type: LLMType = 'GPT'):
+    async def initialize(self, llm_type = 'gpt'):
         """初始化路由器，只初始化LLM Agent用于路由决策"""
         logger.info("正在初始化AgentRouter...")
-        
-        self.llm_type = llm_type
-        
         # 只初始化LLM Agent用于路由决策
         self.llm_agent = load_by_type(llm_type)
         logger.info(f"已初始化LLM Agent，类型：{llm_type}")
@@ -96,11 +92,11 @@ class AgentRouter:
             self.initialized_agents.add("opv_mol_flow")
             logger.info("OPV Mol Flow初始化完成")
     
-    async def route(self, query: str) -> Union[StreamGraphAgent, PlanningFlow]:
+    async def route(self, query: str):
         """使用LLM根据用户查询选择合适的agent或flow，并返回实例"""
         # 确保LLM Agent已初始化
         if not self.llm_agent:
-            await self.initialize(self.llm_type)
+            await self.initialize(llm_type='gpt')
         
         # 从prompt模板文件中加载系统提示
         from chatbot.prompt.agent_router import SYSTEM_PROMPT
@@ -124,11 +120,8 @@ class AgentRouter:
         ]
         
         # 调用LLM进行路由决策
-        response = await self.llm_agent.get_chat_response(messages, "")
-        
-        if response:
-            response = response.strip().lower()
-        
+        response = await self.llm_agent.ainvoke(messages)
+        response = response.content.strip()
         # 验证响应是否为有效的agent/flow名称
         if response not in self.agent_infos:
             logger.warning(f"LLM返回了无效的agent名称: {response}，默认使用graph_agent")

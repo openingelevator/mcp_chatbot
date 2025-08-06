@@ -7,6 +7,7 @@ import json
 from loguru import logger
 import os
 
+from chatbot.agents.llm_agent import load_by_type
 from config.settings import settings
 from chatbot.tools.mcp import MCPClients, load_mcp_clients, server_configs
 from chatbot.tools.paticle_tool import ParticleTool, POLYGONS_DATA_BASE_PATH
@@ -32,14 +33,7 @@ class StreamGraphAgent:
             self.MAX_ITERATIONS = max_iterations
             
         # 初始化 LLM
-        self.llm = AzureChatOpenAI(
-            azure_deployment=settings.llm.gpt['4o']['model'],
-            openai_api_version=settings.llm.gpt['4o']['api_version'],
-            azure_endpoint=settings.llm.gpt['4o']['endpoint'],
-            api_key=settings.llm.gpt['4o']['api_key'],
-            temperature=0.7,
-            streaming=True
-        )
+        self.llm = load_by_type(llm_type="gpt")
         
         # 创建图
         self.workflow = self._create_graph()

@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional, Union, AsyncGenerator
 
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage, AIMessage, BaseMessage
 
+from chatbot.agents.llm_agent import load_by_type
 from chatbot.flow.base import BaseFlow
 from loguru import logger
 from chatbot.tools.planning import PlanningTool
@@ -85,14 +86,7 @@ class PlanningFlow(BaseFlow):
         super().__init__(**data)
         
         # 在super().__init__之后设置其他属性
-        self.llm = AzureChatOpenAI(
-            azure_deployment=settings.llm.gpt['4o']['model'],
-            openai_api_version=settings.llm.gpt['4o']['api_version'],
-            azure_endpoint=settings.llm.gpt['4o']['endpoint'],
-            api_key=settings.llm.gpt['4o']['api_key'],
-            temperature=0.3,
-            streaming=True
-        )
+        self.llm = load_by_type(llm_type="gpt")
         self.planning_tool = planning_tool
         self.execute_agent = self.agents.get("execute_agent")
         self.executor_keys = data.get("executor_keys", list())
