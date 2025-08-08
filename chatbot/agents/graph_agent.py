@@ -1,19 +1,15 @@
 from typing import AsyncGenerator, Dict, List, Any
 from langgraph.graph import StateGraph, END
 from langchain_core.messages import (
-    AIMessage, 
-    FunctionMessage, ToolMessage
+    AIMessage, ToolMessage
 )
-from langchain_openai import AzureChatOpenAI
 import json
 from loguru import logger
 
 from chatbot.agents.llm_agent import load_by_type
-from chatbot.models.stream_event import StreamEvent
 from chatbot.tools.mcp import MCPClients, load_mcp_clients
 from chatbot.tools.python_execute import PythonExecute
 from chatbot.tools.tool_collection import ToolCollection
-from config.settings import settings
 from chatbot.models.state import WorkflowState
 from utils.message_converter import convert_langchain_to_response
 
@@ -214,17 +210,6 @@ class GraphAgent:
             logger.info("开始执行工作流图")
             final_state = await self.workflow.ainvoke(initial_state)
             logger.info(f"工作流执行完成 - 总迭代次数: {final_state['iterations']}")
-            
-            # 获取最后一条非函数消息作为响应
-            response = None
-            for message in reversed(final_state["messages"]):
-                if not isinstance(message, FunctionMessage):
-                    response = message.content
-                    break
-            
-            if response is None:
-                logger.warning("未找到有效的非函数消息响应")
-                response = "没有生成有效响应"
             
             logger.info(f"会话 {session_id} 完成")
             save_msg_list = convert_langchain_to_response(final_state["messages"][history_messages_len:])

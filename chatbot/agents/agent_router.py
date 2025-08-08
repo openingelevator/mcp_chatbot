@@ -2,7 +2,9 @@ from datetime import datetime
 from typing import AsyncGenerator, Dict, Any, Optional, List, Union
 import json
 from loguru import logger
-
+from langchain_core.messages import (
+    AIMessage, ToolMessage
+)
 from chatbot.agents.stream_graph_agent import StreamGraphAgent
 from chatbot.flow_stable.workflow_func import OPVMolWorkflow
 from chatbot.flow_stable.workflow_test import SimpleDisease2MolWorkflow
@@ -154,6 +156,7 @@ class AgentRouter:
                             tool_calls[idx]['function']['arguments'] += tool_call['function']['arguments']
             
         tool_calls = [tool_call for tool_call in tool_calls.values() if tool_call['id'] is not None]
+        logger.info(f"路由响应结果为 {response_content}")
         agent_name = ''
         for tool_call in tool_calls:
             tool_name = tool_call["function"]["name"]
