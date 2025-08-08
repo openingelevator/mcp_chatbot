@@ -1,0 +1,74 @@
+[project]
+name = "mcp_chatbot"
+version = "0.1.0"
+description = "mcp_chatbot project"
+readme = "README.md"
+requires-python = ">=3.12"
+license = {text = "MIT"}
+
+dependencies = [
+    # 基础依赖
+    "fastapi>=0.115.0",
+    "uvicorn>=0.34.0",
+    "pytz==2024.1",
+    "openai>=1.52.0",
+    "loguru==0.7.2",
+    "httpx>=0.27.2",
+    "redis==5.0.8",
+    "tenacity==8.5.0",
+    "tiktoken>=0.7.0",
+    "pyOpenSSL>=24.2.1",
+    "python-multipart>=0.0.15",
+    "pymongo>=4.10",
+    "aiofiles==24.1.0",
+    
+    # 数据库相关
+    "sqlalchemy==2.0.39",
+    "pydantic==2.10.6",
+    "sqlmodel==0.0.20",
+    
+    # 安全相关
+    "passlib[bcrypt]>=1.7.4",
+    "email-validator>=2.1.0.post1",
+    "python-jose[cryptography]>=3.3.0",
+    
+    # 流处理
+    "aiostream==0.5.2",
+    "mcp[cli]==1.6.0",
+    
+    # LangChain 生态
+    "langchain>=0.3.26",
+    "langchain-community>=0.3.27",
+    "langchain-core>=0.3.69",
+    "langchain-openai>=0.3.28",
+    "langgraph>=0.5.3",
+    "langgraph-checkpoint>=2.1.1",
+    "langgraph-prebuilt>=0.5.2",
+    "langgraph-sdk>=0.1.73",
+    
+    # 科学计算
+    "opencv-python>=4.8.0",
+    "shapely>=2.1.1",
+    "scikit-image>=0.25.2",
+    "scipy>=1.15.3",
+    "biopython>=1.85",
+    
+    # 其他工具
+    "json_repair>=0.47.6"
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4.0",
+    "pytest-cov>=4.1.0",
+    "pytest-asyncio>=1.0.0",
+]
+
+[build-system]
+requires = ["setuptools>=42.0"]
+build-backend = "setuptools.build_meta"
+
+# 工具配置示例
+[tool.black]
+line-length = 120
+target-version = ['py312']
