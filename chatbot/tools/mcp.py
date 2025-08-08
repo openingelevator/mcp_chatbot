@@ -108,7 +108,8 @@ class MCPClients(ToolCollection):
         # 为每个服务器工具创建适当的工具对象
         for tool in response.tools:
             original_name = tool.name
-            tool_name = f"mcp_{server_id}_{original_name}"
+            # tool_name = f"mcp_{server_id}_{original_name}"
+            tool_name = original_name
             tool_name = self._sanitize_tool_name(tool_name)
 
             server_tool = MCPClientTool(
