@@ -1,0 +1,56 @@
+services:
+  # Redis 5 服务/若使用云服务，则不需要配置该容器
+  redis:
+    image: redis:5-alpine  
+    container_name: mcp-chatbot-redis
+    ports:
+      - "6379:6379"
+    environment:
+      - REDIS_PASSWORD=redis_password
+    volumes:
+      - redis_data:/data  # 持久化 Redis 数据
+    networks:
+      - mcp-chatbot-network
+    restart: unless-stopped
+
+  # MongoDB 6 服务/若使用云服务，则不需要配置该容器
+  mongodb:
+    image: mongo:6.0  # 使用 MongoDB 6.0 官方镜像
+    container_name: mcp-chatbot-mongodb
+    ports:
+      - "27017:27017"  # 暴露默认 MongoDB 端口（可选）
+    environment:
+      - MONGO_INITDB_ROOT_USERNAME=root
+      - MONGO_INITDB_ROOT_PASSWORD=root_password
+      - MONGO_INITDB_DATABASE=mcp_chatbot
+    volumes:
+      - mongodb_data:/data/db  # 持久化 MongoDB 数据
+    networks:
+      - mcp-chatbot-network
+    restart: unless-stopped
+
+  # 后端服务
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mcp-chatbot-backend
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    depends_on:
+      - redis
+      - mongodb  # 确保 Redis 和 MongoDB 先启动
+    networks:
+      - mcp-chatbot-network
+    restart: unless-stopped
+
+# 网络和数据卷配置
+networks:
+  mcp-chatbot-network:
+    driver: bridge
+
+volumes:
+  redis_data:  # Redis 数据持久化
+  mongodb_data:  # MongoDB 数据持久化
