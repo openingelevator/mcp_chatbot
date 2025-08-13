@@ -1,0 +1,9 @@
+{
+    "mcpServers": {
+      "Test": {
+        "type": "stdio",
+        "command": "python",
+        "args": ["main.py"]
+      }
+    }
+}

@@ -1,0 +1,13 @@
+gpt:
+  '4o':
+    endpoint: gpt_endpoint
+    api_key: your_api_key
+    api_version: your_api_version
+    model: gpt-4o
+
+embedding_function:
+  api_base: https://api.openai.com/v1
+  api_key: your_api_key
+  api_type: your_api_type # 非必需
+  api_version: your_api_version
+  model_name: text-embedding-3-large

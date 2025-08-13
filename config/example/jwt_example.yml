@@ -1,0 +1,6 @@
+jwt:
+  secret_key: jwt_secret_key 
+  algorithm: "HS256"
+  access_token_expire_minutes: 86400
+  token_url: "user/login"
+  token_type: "bearer"  

@@ -1,0 +1,15 @@
+sqlite:
+  dev_url: "sqlite:///mcp.db"
+  prod_url: "sqlite:///mcp_prod.db"
+  echo: false
+  pool_size: 10
+
+mongodb:
+  url: "mongodb://localhost:27017"
+  database: "mcp_chatbot"
+
+redis:
+  url: "redis://localhost:6379"
+  expire_time: 86400
+  db: 0
+  
