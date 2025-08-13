@@ -2,16 +2,15 @@ import json
 from datetime import datetime
 import time
 from enum import Enum
-from typing import Any, Dict, List, Optional, Union, AsyncGenerator
+from typing import Any, Dict, List, Optional, AsyncGenerator
 
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage, AIMessage, BaseMessage
+from langchain_core.messages import HumanMessage, SystemMessage, AIMessage, BaseMessage
+from pydantic import BaseModel
 
 from chatbot.agents.llm_agent import load_by_type
-from chatbot.flow.base import BaseFlow
 from loguru import logger
 from chatbot.tools.planning import PlanningTool
 from langchain_openai import AzureChatOpenAI
-from config.settings import settings
 from chatbot.agents.execute_agent import PlanExecuteAgent
 from chatbot.models.state import AgentState, WorkflowState
 from chatbot.models.stream_event import StreamEvent, StreamEventType, ContentType
@@ -47,47 +46,17 @@ class PlanStepStatus(str, Enum):
         }
 
 
-class PlanningFlow(BaseFlow):
-    """A flow that manages planning and execution of tasks using agents."""
-    llm: Optional[AzureChatOpenAI] = None
-    planning_tool: Optional[PlanningTool] = None
-    execute_agent: Optional[PlanExecuteAgent] = None
-    executor_keys: List[str] = []
-    active_plan_id: str = ""
-    current_step_index: Optional[int] = None
-    llm_with_planning_tool: Optional[AzureChatOpenAI] = None
-    msg_list: List[BaseMessage] = []
-
+class PlanningFlow():
     def __init__(
         self, **data
     ):
         logger.debug("初始化 PlanningFlow")
-        
-        # Set executor keys before super().__init__
-        if "executors" in data:
-            data["executor_keys"] = data.pop("executors")
-
-        # Set plan ID if provided
-        if "plan_id" in data:
-            data["active_plan_id"] = data.pop("plan_id")
-
-        # Initialize the planning tool if not provided
-        if "planning_tool" not in data:
-            planning_tool = PlanningTool()
-            data["planning_tool"] = planning_tool
-        
-        # Prepare execute_agent for agents dictionary
         execute_agent = PlanExecuteAgent()
-        data["agents"] = {
+        self.agents = {
             "execute_agent": execute_agent
         }
-        
-        # Call parent's init with the processed data
-        super().__init__(**data)
-        
-        # 在super().__init__之后设置其他属性
         self.llm = load_by_type(llm_type="gpt")
-        self.planning_tool = planning_tool
+        self.planning_tool = PlanningTool()
         self.execute_agent = self.agents.get("execute_agent")
         self.executor_keys = data.get("executor_keys", list())
         self.active_plan_id = data.get("active_plan_id", f"plan_{int(time.time())}")
@@ -114,23 +83,6 @@ class PlanningFlow(BaseFlow):
     def get_msg_list(self) -> List[Any]:
         return self.msg_list
     
-    def get_executor(self, step_type: Optional[str] = None) -> PlanExecuteAgent:
-        """
-        Get an appropriate executor agent for the current step.
-        Can be extended to select agents based on step type/requirements.
-        """
-        # If step type is provided and matches an agent key, use that agent
-        if step_type and step_type in self.agents:
-            return self.agents[step_type]
-
-        # Otherwise use the first available executor or fall back to primary agent
-        for key in self.executor_keys:
-            if key in self.agents:
-                return self.agents[key]
-
-        # Fallback to primary agent
-        return self.primary_agent
-
     async def execute(self, initial_state: WorkflowState) -> AsyncGenerator[StreamEvent, None]:
         """Execute the planning flow with agents."""
         logger.info("开始执行 PlanningFlow")
@@ -154,9 +106,6 @@ class PlanningFlow(BaseFlow):
         message_context = message_context[:-1] if len(message_context) > 1 else []
         self.execute_agent.set_graph_state(initial_state)
         try:
-            if not self.primary_agent:
-                raise ValueError("No primary agent available")
-
             # Create initial plan if input provided
             if input_text:
                 logger.info("创建初始计划")
@@ -208,6 +157,7 @@ class PlanningFlow(BaseFlow):
             step_index = 0
             logger.info("开始执行计划步骤")
             self.msg_list = convert_langchain_to_response(self.msg_list)
+            
             while True:
                 # Get current step to execute
                 logger.debug(f"获取当前步骤信息 (迭代 {step_count})")
@@ -240,11 +190,6 @@ class PlanningFlow(BaseFlow):
                     self.msg_list.append(msg)
                 message_context = update_message_context
                 step_index = executor.get_graph_state()["iterations"] 
-                # Check if agent wants to terminate
-                # if hasattr(executor, "state") and executor.state == AgentState.FINISHED:
-                #     logger.info(f"执行器状态为 FINISHED，终止执行")
-                #     executor.state = AgentState.IDLE
-                #     break
                 
                 step_count += 1
                 logger.debug(f"完成步骤迭代 {step_count}")
@@ -363,17 +308,6 @@ class PlanningFlow(BaseFlow):
                         )
                     except Exception as e:
                         logger.warning(f"将步骤标记为进行中时出错: {e}")
-                        # Update step status directly if needed
-                        if i < len(step_statuses):
-                            step_statuses[i] = PlanStepStatus.IN_PROGRESS.value
-                            logger.debug(f"直接更新步骤 {i} 状态为进行中")
-                        else:
-                            while len(step_statuses) < i:
-                                step_statuses.append(PlanStepStatus.NOT_STARTED.value)
-                            step_statuses.append(PlanStepStatus.IN_PROGRESS.value)
-                            logger.debug(f"扩展状态列表并设置步骤 {i} 为进行中")
-
-                        plan_data["step_statuses"] = step_statuses
 
                     return i, step_info
 
@@ -447,18 +381,6 @@ class PlanningFlow(BaseFlow):
             )
         except Exception as e:
             logger.warning(f"更新计划状态失败: {e}")
-            # Update step status directly in planning tool storage
-            if self.active_plan_id in self.planning_tool.plans:
-                plan_data = self.planning_tool.plans[self.active_plan_id]
-                step_statuses = plan_data.get("step_statuses", [])
-
-                # Ensure the step_statuses list is long enough
-                while len(step_statuses) <= self.current_step_index:
-                    step_statuses.append(PlanStepStatus.NOT_STARTED.value)
-
-                # Update the status
-                step_statuses[self.current_step_index] = PlanStepStatus.COMPLETED.value
-                plan_data["step_statuses"] = step_statuses
 
     async def _get_plan_text(self) -> str:
         """Get the current plan as formatted text."""
@@ -469,7 +391,7 @@ class PlanningFlow(BaseFlow):
             return result.output if hasattr(result, "output") else str(result)
         except Exception as e:
             logger.error(f"获取计划时出错: {e}")
-            return self._generate_plan_text_from_storage()
+            return f"获取计划时出错: {str(e)}"
         
     async def _get_response_plan_text(self) -> str:
         if not self.active_plan_id:
@@ -485,98 +407,3 @@ class PlanningFlow(BaseFlow):
             response_plan_text += f"{i+1}. {step}\n"
        
         return response_plan_text
-
-    def _generate_plan_text_from_storage(self) -> str:
-        """Generate plan text directly from storage if the planning tool fails."""
-        try:
-            if self.active_plan_id not in self.planning_tool.plans:
-                return f"Error: Plan with ID {self.active_plan_id} not found"
-
-            plan_data = self.planning_tool.plans[self.active_plan_id]
-            title = plan_data.get("title", "Untitled Plan")
-            steps = plan_data.get("steps", [])
-            step_statuses = plan_data.get("step_statuses", [])
-            step_notes = plan_data.get("step_notes", [])
-
-            # Ensure step_statuses and step_notes match the number of steps
-            while len(step_statuses) < len(steps):
-                step_statuses.append(PlanStepStatus.NOT_STARTED.value)
-            while len(step_notes) < len(steps):
-                step_notes.append("")
-
-            # Count steps by status
-            status_counts = {status: 0 for status in PlanStepStatus.get_all_statuses()}
-
-            for status in step_statuses:
-                if status in status_counts:
-                    status_counts[status] += 1
-
-            completed = status_counts[PlanStepStatus.COMPLETED.value]
-            total = len(steps)
-            progress = (completed / total) * 100 if total > 0 else 0
-
-            plan_text = f"Plan: {title} (ID: {self.active_plan_id})\n"
-            plan_text += "=" * len(plan_text) + "\n\n"
-
-            plan_text += (
-                f"Progress: {completed}/{total} steps completed ({progress:.1f}%)\n"
-            )
-            plan_text += f"Status: {status_counts[PlanStepStatus.COMPLETED.value]} completed, {status_counts[PlanStepStatus.IN_PROGRESS.value]} in progress, "
-            plan_text += f"{status_counts[PlanStepStatus.BLOCKED.value]} blocked, {status_counts[PlanStepStatus.NOT_STARTED.value]} not started\n\n"
-            plan_text += "Steps:\n"
-
-            status_marks = PlanStepStatus.get_status_marks()
-
-            for i, (step, status, notes) in enumerate(
-                zip(steps, step_statuses, step_notes)
-            ):
-                # Use status marks to indicate step status
-                status_mark = status_marks.get(
-                    status, status_marks[PlanStepStatus.NOT_STARTED.value]
-                )
-
-                plan_text += f"{i}. {status_mark} {step}\n"
-                if notes:
-                    plan_text += f"   Notes: {notes}\n"
-
-            return plan_text
-        except Exception as e:
-            logger.error(f"Error generating plan text from storage: {e}")
-            return f"Error: Unable to retrieve plan with ID {self.active_plan_id}"
-
-    async def _finalize_plan(self) -> str:
-        """Finalize the plan and provide a summary using the flow's LLM directly."""
-        plan_text = await self._get_plan_text()
-
-        # Create a summary using the flow's LLM directly
-        try:
-            system_message = SystemMessage(
-                "你是一个规划助手。你的任务是总结完成的计划。"
-            )
-
-            user_message = HumanMessage(
-                f"计划已经完成。以下是最终计划状态:\n\n{plan_text}\n\n请提供你完成的总结和任何最终的思考。"
-            )
-
-            response = await self.llm.ainvoke([system_message, user_message])
-            self.msg_list.append(AIMessage(content=response.content))
-            return f"Plan completed:\n\n{response}"
-        except Exception as e:
-            logger.error(f"Error finalizing plan with LLM: {e}")
-
-            # Fallback to using an agent for the summary
-            try:
-                agent = self.primary_agent
-                summary_prompt = f"""
-                计划已经完成。以下是最终计划状态:
-
-                {plan_text}
-
-                请提供你完成的总结和任何最终的思考。
-                """
-                summary = await agent.run(summary_prompt)
-                self.msg_list.append(AIMessage(content=summary))
-                return f"Plan completed:\n\n{summary}"
-            except Exception as e2:
-                logger.error(f"使用代理完成计划时出错: {e2}", exc_info=True)
-                return "Plan completed. Error generating summary."

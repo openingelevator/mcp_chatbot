@@ -16,10 +16,8 @@ env_mode = os.getenv('ENV_MODE', 'dev')
 
 if env_mode == 'dev':
     DATABASE_URL = settings.sqlite.dev_url
-    # mongo_cfg_path = str(get_work_dir().joinpath('config', 'mongod_dev.conf'))
 else:
     DATABASE_URL = settings.sqlite.prod_url
-    # mongo_cfg_path = str(get_work_dir().joinpath('config', 'mongod_prod.conf'))
     
 engine = create_engine(DATABASE_URL, echo=settings.sqlite.echo)
 

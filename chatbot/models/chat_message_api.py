@@ -29,10 +29,6 @@ class DeleteSessionRequest(BaseRequest):
     pass
 
 # 响应模型
-class ChatResponse(BaseModel):
-    """聊天响应模型"""
-    response: str
-    
 class SessionInfo(BaseModel):
     """会话信息模型"""
     session_id: str
@@ -58,9 +54,3 @@ class GetMessagesResponse(BaseModel):
     """获取消息列表响应模型"""
     total: int
     messages: List[Dict[str, Any]]
-    
-class MCPChatResponse(BaseModel):
-    """MCP聊天响应模型"""
-    iterations: int
-    messages: List[Dict[str, Any]]
-    

@@ -9,9 +9,8 @@ from chatbot.agents.agent_router import AgentRouter
 from chatbot.flow_stable.workflow_func import OPVMolWorkflow
 from chatbot.flow_stable.workflow_test import SimpleDisease2MolWorkflow
 from chatbot.models.init_state_factory import StateFactory
-from ..agents.graph_agent import GraphAgent
 from ..agents.stream_graph_agent import StreamGraphAgent, StreamEventType
-from ..models.chat_message_api import ChatRequest, ChatResponse, MCPChatResponse
+from ..models.chat_message_api import ChatRequest
 from ..services.message_service import MessageService
 from utils.api_response import ApiResponse
 from utils.message_converter import convert_messages_to_langchain, convert_langchain_to_response
@@ -20,64 +19,6 @@ from ..flow.planning import PlanningFlow
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 message_service = MessageService()
-system_prompt = 'You are a helpful assistant.'
-
-@router.post("/mcp", response_model=ApiResponse[MCPChatResponse])
-async def chat_with_mcp(request: ChatRequest, background_tasks: BackgroundTasks):
-    """使用 MCP 工具进行对话"""
-    session_id = request.session_id
-    
-    try:             
-        # 获取 agent 实例
-        agent = GraphAgent()
-        await agent.initialize()
-        
-        # 运行对话
-        logger.info(f"开始处理会话 {session_id} 的请求")
-        history_messages = await message_service.get_history_messages(session_id)
-        user_query = {
-                "role": "user",
-                "content": request.message_content
-        }
-        if request.attachments:
-            user_query["attachments"] = request.attachments
-        messages = history_messages + [
-            user_query
-        ]
-        logger.info(f"历史消息数: {len(history_messages)}")
-        # 将messages转换为BaseMessage
-        messages = convert_messages_to_langchain(messages)
-        initial_state = WorkflowState(
-            messages=messages,
-            iterations=0,
-            session_id=session_id
-        )
-        result = await agent.execute(initial_state)
-        
-        # 准备批量保存的消息列表，去除历史消息
-        save_messages = agent.get_msg_list()
-        save_messages[0]["attachments"] = request.attachments if request.attachments else []
-        
-        # 批量保存消息
-        await message_service.save_messages_batch(
-            session_id=session_id,
-            user_id=request.user_id,
-            messages=save_messages
-        )
-        
-        return  ApiResponse.success(data=MCPChatResponse(
-            iterations=result["iterations"],
-            messages=save_messages
-        ))
-        
-    except Exception as e:
-        logger.exception(f"处理会话 {session_id} 的请求时发生错误: {str(e)}")
-        # 如果发生错误，清理 agent
-        # await agent.cleanup()
-        raise HTTPException(
-            status_code=500,
-            detail=f"处理请求时发生错误: {str(e)}"
-        )
 
 async def generate(request: ChatRequest, initial_state: WorkflowState, agent: Tuple[PlanningFlow, StreamGraphAgent,
                                                                                     SimpleDisease2MolWorkflow,

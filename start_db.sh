@@ -4,12 +4,12 @@ if [[ $ENV_MODE = "dev" ]]; then
     mongodb_config=config/mongod_dev.conf
     redis_dir=/internfs/zhengdaifeng/agent_app/mcp_chatbot/redis/dev
 elif [[ $ENV_MODE = "prod" ]]; then
+    # 如果使用本地部署mongodb，请取消注释，使用云服务则无需启动
     # mongodb_config=config/mongod_prod.conf
     redis_dir=/internfs/zhengdaifeng/agent_app/mcp_chatbot/redis/prod
 fi
 
 if [ ! -z $mongodb_config ]; then
-    # Wait until previous MongoDB connection (if existed) ends.
     mongodb_started=false
     until $mongodb_started
     do
@@ -23,7 +23,6 @@ if [ ! -z $mongodb_config ]; then
     echo "[DATABASE] MongoDB connection established with config: $mongodb_config"
 fi
 
-# Shut down previous Redis server if necessary.
 if redis-cli ping | grep -q "PONG"; then
     redis-cli shutdown
 fi

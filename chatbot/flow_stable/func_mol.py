@@ -158,6 +158,7 @@ async def moltransformer_generation(filtered_molecules) -> Dict[str, Any]:
                 response.raise_for_status()
                 return {"input": smile, "result": response.json()}
             except Exception as e:
+                logger.error(f"生成分子时出错: {str(e)}")
                 return {"input": smile, "error": str(e)}
 
     limited_smiles = smiles_list[:2]
@@ -184,7 +185,7 @@ async def moltransformer_generation(filtered_molecules) -> Dict[str, Any]:
     # 返回更新后的 state
     end = time.time()
     
-    logger.info(f'time:{end-start}')
+    logger.info(f"MolTransformer生成{len(generated)}个新分子完成，生成耗时: {end - start:.2f}秒")
     return generated
     
 async def edit_molecules(generated) -> Dict[str, Any]:
@@ -253,6 +254,7 @@ async def edit_molecules(generated) -> Dict[str, Any]:
                         "response_time": duration
                     }
                 except Exception as e:
+                    logger.error(f"编辑分子时出错: {str(e)}")
                     return {
                         "input_smiles": smile,
                         "error": str(e)
