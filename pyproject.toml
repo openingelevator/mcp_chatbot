@@ -52,6 +52,7 @@ dependencies = [
     "scikit-image>=0.25.2",
     "scipy>=1.15.3",
     "biopython>=1.85",
+    "rdkit>=2025.3.5",
     
     # 其他工具
     "json_repair>=0.47.6"
