@@ -35,7 +35,6 @@ class SessionInfo(BaseModel):
     title: str
     created_at: datetime
     updated_at: datetime
-    last_message: Optional[Dict[str, Any]] = None
 
 class GetSessionsResponse(BaseModel):
     """获取会话列表响应模型"""

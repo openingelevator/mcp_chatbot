@@ -185,12 +185,13 @@ class OPVMolWorkflow(BaseStableFlow):
         logger.info("分析优化后的分子并整合结果")
         writer = get_stream_writer()
         iterations = state["iterations"]
-        writer({"langgraph_step": iterations + 1, "langgraph_node": "generate_and_optimize"})
+        writer({"langgraph_step": iterations + 1, "langgraph_node": "analyze_and_compile"})
         
         # 1. 分析优化后的分子
         optimized_molecules = state["optimized_molecules"]
-        if isinstance(optimized_molecules, dict) and optimize_molecules.get("error"):
-            optimize_molecules = []
+        if isinstance(optimized_molecules, dict) and optimized_molecules.get("error"):
+            optimized_molecules = []
+        
         if not optimized_molecules:
             analysis_result = "没有有效的分子数据可供分析"
         else:

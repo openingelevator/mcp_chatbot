@@ -166,7 +166,7 @@ async def moltransformer_generation(filtered_molecules) -> Dict[str, Any]:
     # 创建任务
     tasks = [post_query(smile) for smile in limited_smiles]
     results = await asyncio.gather(*tasks)
-
+    logger.info(f'mol_transformer:{results}')
     # 整理生成的分子结果
     generated = []
     for item in results:
