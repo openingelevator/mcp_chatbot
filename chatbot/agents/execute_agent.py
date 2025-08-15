@@ -231,7 +231,7 @@ class PlanExecuteAgent():
                 tool_result = await self.available_tools.execute(name=tool_name, tool_input=tool_args)
                 logger.info(f"MCP 工具 {tool_name} 调用成功")
                 
-                if tool_name == "mcp_AI4S_get_electron_microscope_recognize":
+                if tool_name == "get_electron_microscope_recognize":
                     try:
                         tool_output_json = json.loads(tool_result.output)
                     except Exception as e:

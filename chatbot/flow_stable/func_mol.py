@@ -46,9 +46,11 @@ async def filter_molecules(molecule_requirements, similar_molecules) -> Dict[str
     molecules_list = similar_molecules
     
     if not molecules_list:
+        logger.error("筛选分子时出错，分子列表为空")
         return {"error": "筛选分子时出错，分子列表为空"}
     
     if isinstance(molecules_list, dict) and molecules_list.get("error"):
+        logger.error(f"筛选分子时出错: {molecules_list.get('error')}")
         return {"error": f"筛选分子时出错: {molecules_list.get('error')}"}
     
     # 参数设置
@@ -140,13 +142,16 @@ async def moltransformer_generation(filtered_molecules) -> Dict[str, Any]:
     import time
     start = time.time()
     
-    if not filtered_molecules:
-        return {"error": "生成分子时出错，分子列表为空"}
-    
     if isinstance(filtered_molecules, dict) and filtered_molecules.get("error"):
+        logger.error(f"生成分子时出错: {filtered_molecules.get('error')}")
         return {"error": f"生成分子时出错: {filtered_molecules.get('error')}"}
     
-    smiles_list = [m["smiles"] for m in filtered_molecules]
+    selected_molecules = filtered_molecules["selected_molecules"]
+    if not selected_molecules:
+        logger.error("生成分子时出错，分子列表为空")
+        return {"error": "生成分子时出错，分子列表为空"}
+    
+    smiles_list = [m["smiles"] for m in selected_molecules]
 
     url = "http://101.126.67.113:8444/moltrans"
 
@@ -194,6 +199,7 @@ async def edit_molecules(generated) -> Dict[str, Any]:
     import re
     
     if not generated:
+        logger.error("编辑分子时出错，分子列表为空")
         return {"error": "编辑分子时出错，分子列表为空"}
 
     ALLOWED_TOKENS = {
@@ -224,6 +230,7 @@ async def edit_molecules(generated) -> Dict[str, Any]:
         all_generated_smiles.extend(entry.get("generated", []))
 
     if not all_generated_smiles:
+        logger.error("编辑分子时出错，生成的分子列表为空")
         return {"error": "编辑分子时出错，生成的分子列表为空"}
     
     # 过滤掉含非法 token 的 SMILES
@@ -263,7 +270,7 @@ async def edit_molecules(generated) -> Dict[str, Any]:
         # 执行请求
         tasks = [post_to_libinvent(smile) for smile in limited_smiles]
         results = await asyncio.gather(*tasks)
-        logger.info(f"编辑中间结果: {results}")
+        # logger.info(f"编辑中间结果: {results}")
         end = time.time()
         logger.info(f"edit_molecules 运行时间: {end - start:.2f} 秒")
 
@@ -280,12 +287,13 @@ async def edit_molecules(generated) -> Dict[str, Any]:
                 if smile not in seen:
                     edited_molecules.append(smile)
                     seen.add(smile)
-        logger.info(f"预测性质完成，共 {len(edited_molecules)} 个分子")
+        logger.info(f"分子编辑完成，共 {len(edited_molecules)} 个分子")
     return edited_molecules
 
 async def predict_and_select_molecules(edited_molecules) -> Dict[str, Any]:
     """调用性质预测API并选择最优分子"""
     if not edited_molecules:
+        logger.error("预测分子性质时出错，分子列表为空")
         return {"error": "预测分子性质时出错，分子列表为空"}
 
     logger.info(f"🔍 正在预测 {len(edited_molecules)} 个分子的性质...")
@@ -356,9 +364,11 @@ async def optimize_molecules(selected_molecules) -> Dict[str, Any]:
     start = time.time()
 
     if not selected_molecules:
+        logger.error("优化分子时出错，分子列表为空")
         return {"error": "优化分子时出错，分子列表为空"}
     
     if isinstance(selected_molecules, dict) and selected_molecules.get("error"):
+        logger.error(f"优化分子时出错: {selected_molecules.get('error')}")
         return {"error": f"优化分子时出错: {selected_molecules.get('error')}"}
 
     logger.info(f"开始优化{len(selected_molecules)}个选定分子")

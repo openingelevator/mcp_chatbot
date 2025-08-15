@@ -147,7 +147,7 @@ class OPVMolWorkflow(BaseStableFlow):
         
         # 1. 使用MolTransformer生成新分子
         writer(write_mix_data(SUBSTEP_TOOL[0]))
-        filtered_molecules = state["filtered_molecules"]["selected_molecules"]
+        filtered_molecules = state["filtered_molecules"]
         generated = await moltransformer_generation(filtered_molecules)
         writer(write_tool_data(SUBSTEP_TOOL[0], generated))
         

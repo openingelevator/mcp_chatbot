@@ -10,10 +10,10 @@ from rdkit.Chem import AllChem
 from utils.api_response import ApiResponse
 
 router = APIRouter(prefix="/render", tags=["render"])
-
+process_pool = ProcessPoolExecutor(max_workers=8)
 async def to_thread(func, *args, **kwargs):
     loop = asyncio.get_event_loop()
-    return await loop.run_in_executor(ProcessPoolExecutor(), func, *args, **kwargs)
+    return await loop.run_in_executor(process_pool, func, *args, **kwargs)
 
 def generate_mol_block(smiles: str) -> str:
     mol = Chem.MolFromSmiles(smiles) # type: ignore
