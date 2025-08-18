@@ -201,6 +201,10 @@ async def edit_molecules(generated) -> Dict[str, Any]:
     if not generated:
         logger.error("编辑分子时出错，分子列表为空")
         return {"error": "编辑分子时出错，分子列表为空"}
+    
+    if isinstance(generated, dict) and generated.get("error"):
+        logger.error(f"编辑分子时出错: {generated.get('error')}")
+        return {"error": f"编辑分子时出错: {generated.get('error')}"}
 
     ALLOWED_TOKENS = {
         "<pad>", "$", "^", "#", "(", ")", "-", "1", "2", "3", "4", "5", "6", "7", "8", "9", "=",
@@ -288,7 +292,7 @@ async def edit_molecules(generated) -> Dict[str, Any]:
                     edited_molecules.append(smile)
                     seen.add(smile)
         logger.info(f"分子编辑完成，共 {len(edited_molecules)} 个分子")
-    return edited_molecules
+    return edited_molecules[:100]
 
 async def predict_and_select_molecules(edited_molecules) -> Dict[str, Any]:
     """调用性质预测API并选择最优分子"""

@@ -195,7 +195,8 @@ class BaseStableFlow(ABC):
                 session_id=session_id,
                 timestamp=datetime.now().isoformat()
             )
-        
+
+            logger.info("[stable_flow]流式传输完成")
             yield StreamEvent(
                 type=StreamEventType.COMPLETE,
                 data={"content_type": ContentType.CONTENT},
